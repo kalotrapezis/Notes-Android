@@ -17,7 +17,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.dettmer.simplenotes"
+        applicationId = "local.notes"
         minSdk = 24
         targetSdk = 36
         versionCode = 46  // 🆕 v2.12.1 - text widget rendering, bold+italic markdown
@@ -269,7 +269,7 @@ detekt {
 tasks.register<Copy>("copyChangelogsToAssets") {
     description = "Copies F-Droid changelogs to app assets for post-update dialog"
     
-    from("$rootDir/../fastlane/metadata/android") {
+    from("$rootDir/fastlane/metadata/android") {
         include("*/changelogs/*.txt")
     }
     
@@ -319,7 +319,7 @@ val copyFullChangelogToAssets by tasks.registering {
     doLast {
         listOf("CHANGELOG.md" to "changelog.md", "CHANGELOG.de.md" to "changelog.de.md")
             .forEach { (src, dst) ->
-                val parts = file("$rootDir/../$src").readText().split(Regex("(?m)^## "))
+                val parts = file("$rootDir/$src").readText().split(Regex("(?m)^## "))
                 val trimmed = parts.drop(1).take(changelogVersionsInApp)
                     .joinToString("") { "## $it" }
                 file("$projectDir/src/main/assets/$dst")

@@ -53,7 +53,7 @@
     <string name="sync_phase_downloading">Téléchargement…</string>
     <string name="sync_phase_deleting">Suppression du serveur…</string>
     <string name="sync_quota_warning">⚠️ La synchronisation a été retardée par la gestion de l\'alimentation d\'Android. Ouvrez l\'application régulièrement ou désactivez l\'optimisation de la batterie pour une synchronisation en arrière-plan fiable.</string>
-    <string name="app_name">Simple Notes</string>
+    <string name="app_name">Notes</string>
     <string name="main_title">Simple Notes</string>
     <string name="action_sync">Synchroniser</string>
     <string name="sort_notes">Trier les notes</string>

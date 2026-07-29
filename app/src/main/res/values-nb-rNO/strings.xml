@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">Simple Notes</string>
+    <string name="app_name">Notes</string>
     <string name="main_title">Simple Notes</string>
     <string name="action_sync">Synk</string>
     <string name="action_settings">Innstillinger</string>
