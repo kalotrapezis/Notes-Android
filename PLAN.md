@@ -38,6 +38,12 @@ Decisions already made (do not re-litigate):
 Gate: notes created on the desktop appear on the phone. If sync is broken,
 fix that before touching a single Composable.
 
+5. **Fork notice.** AGPL-3.0 requires prominent notices that this is a
+   modified version. `LICENSE` is in place; still to do: a README stating
+   the fork and linking upstream, and the About screen (`AboutScreen.kt`,
+   `about_app_name` = "Simple Notes Sync") crediting upstream rather than
+   claiming to be it.
+
 ---
 
 ## Phase 1 — The emoji/letter icon (the core primitive)
