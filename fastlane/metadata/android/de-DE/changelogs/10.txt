@@ -1,5 +1,0 @@
-Unter der Haube haben wir ordentlich aufgeräumt:
-- Verbesserte Sync-Performance durch optimierten Code
-- Stabilere Fehlerbehandlung bei Verbindungsproblemen
-- Speichereffizientere Datenverarbeitung
-- Datenschutz-Hinweis für Datei-Logging hinzugefügt

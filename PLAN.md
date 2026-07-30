@@ -1,168 +1,131 @@
-# PLAN.md — Notes for Android
+# PLAN.md — build order
 
-Mobile counterpart to **Notes** (the GTK4 desktop app at
-`../Simple notes desktop (server)`). Same vault, same JSON, same `labels`
-field. This app is a **fork of upstream Simple Notes Sync** (Kotlin +
-Compose), restyled — not a rewrite.
+Clean slate as of **2026-07-30**: the upstream Simple Notes Sync fork was
+removed from the working tree (still in history at `b6c6d45` if a reference is
+ever wanted). Kept: `LICENSE` (AGPL-3.0), the Gradle wrapper, `.gitignore`,
+`.editorconfig`.
 
----
+`MAP.md` is the spec — what every feature does and the exact file formats.
+This file is only the order of work and the gates between phases.
 
-## What we are actually building
-
-Google Keep's feel — persistent search bar, staggered colour cards, FAB —
-with **our** sidebar: folders *and* tags, each showing its emoji. Collapsed,
-the sidebar is a thin rail of emoji icons you tap to jump. That is the whole
-idea; everything below serves it.
-
-Decisions already made (do not re-litigate):
-
-| Question | Answer |
-|---|---|
-| Base | Fork `upstream/android` into this repo |
-| Rail | Always-visible ~56 dp icon rail, expands to a full drawer |
-| Search | Persistent Keep-style pill bar at the top, always visible |
+Stack: Kotlin, Jetpack Compose, Material 3, `kotlinx.serialization`,
+`androidx.datastore` for settings, OkHttp for WebDAV. No Room — the vault on
+disk *is* the database, same as the desktop; a second store means a second
+source of truth.
 
 ---
 
-## Phase 0 — Fork and build
+## Ground rules
 
-1. Copy `../Simple notes desktop (server)/upstream/android/` → this directory.
-2. `git init`, one commit as the untouched upstream baseline. Every later
-   diff is then readable as "what we changed".
-3. Change `applicationId` off `dev.dettmer.simplenotes` so it installs
-   alongside the original (keep the *package* name — renaming 276 files buys
-   nothing). New app name + icon from the desktop `Assets/icon.png`.
-4. `./gradlew assembleDebug` and install. **Nothing proceeds until a stock
-   build runs on the phone and syncs against the desktop server.**
-
-Gate: notes created on the desktop appear on the phone. If sync is broken,
-fix that before touching a single Composable.
-
-5. **Fork notice.** AGPL-3.0 requires prominent notices that this is a
-   modified version. `LICENSE` is in place; still to do: a README stating
-   the fork and linking upstream, and the About screen (`AboutScreen.kt`,
-   `about_app_name` = "Simple Notes Sync") crediting upstream rather than
-   claiming to be it.
+1. **The format is the contract.** Every phase that touches storage keeps
+   unknown JSON fields round-tripping and keeps the Markdown mirror
+   byte-identical to `MAP.md §1`. A round-trip test guards this from Phase 1
+   onward — it is the one test that can never be dropped.
+2. **Test against a real vault copy, never the real vault.** The user's notes
+   include password, medical and banking folders. Never copy personal notes
+   into this repo (see the desktop's security notes).
+3. Each phase ends at a **gate** that a human can check on a real phone. No
+   phase starts before the previous gate passes.
+4. Ship a debug APK to the phone at every gate. Emulator-only claims are not
+   evidence.
 
 ---
 
-## Phase 1 — The emoji/letter icon (the core primitive)
+## Phase 0 — An app that launches
 
-One small file, `ui/main/components/SidebarIcon.kt`, and one pure function:
+Scaffold a fresh single-module Compose app.
 
-```kotlin
-/** Leading emoji of a folder/tag name, else its first letter uppercased. */
-fun glyphFor(name: String): String
-```
+- `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`,
+  `gradle/libs.versions.toml`, `AndroidManifest.xml`, one `MainActivity` with a
+  Material 3 theme and a placeholder screen.
+- `applicationId`: `dev.local.notes` — deliberately not upstream's
+  `dev.dettmer.simplenotes`, so both can be installed side by side.
+- Icon from the desktop's `Assets/icon.png`.
+- README stating what this is, that it shares a vault with the desktop app, and
+  that it is an independent implementation of the same on-disk format (not a
+  fork — no AGPL fork-notice obligation, but credit
+  `inventory69/simple-notes-sync` as the origin of the format).
 
-Rules:
-- Take the first grapheme cluster (`BreakIterator.getCharacterInstance`) —
-  not `first()`, or 📚 (a surrogate pair) and 👨‍👩‍👦 (a ZWJ sequence) break.
-- If that cluster is pictographic (`Character.getType` = `OTHER_SYMBOL`, or
-  the codepoint is in the Emoji ranges), it *is* the glyph.
-- Otherwise: first letter of the name, uppercased with the **default locale
-  off** (`uppercase(Locale.ROOT)`) so Greek folder names render as Greek.
-- Empty/whitespace name → `"•"`.
-
-This is the one piece of non-trivial logic in the whole plan, so it gets the
-one unit test: `SidebarIconTest` with `📚 Study` → `📚`, `Δουλειά` → `Δ`,
-`work` → `W`, `👨‍👩‍👦 Family` → the full ZWJ cluster, `""` → `•`.
-
-The rail badge is that glyph in a circle, tinted with the folder colour
-(`Folder.color`) when there is one. Tags have no colour → neutral surface
-tint.
+**Gate:** `./gradlew assembleDebug` installs and opens on the phone.
 
 ---
 
-## Phase 2 — Tags exist on Android
+## Phase 1 — Model and store (no UI)
 
-Upstream Android has **no tag UI at all**. `Note.labels` is in the model and
-round-trips through JSON and Markdown, but nothing reads it. Our desktop
-sidebar is half tags, so this is real work, not a port:
+The whole of `MAP.md §1`, headless.
 
-1. `MainViewModel`: add `allTags: StateFlow<List<TagCount>>` — distinct
-   `labels` across non-trashed notes with counts, mirroring the desktop's
-   `all_tags` (archived included, trash excluded).
-2. `MainViewModel`: add `currentTag: StateFlow<String?>` and filter
-   `sortedNotes` by it, exactly parallel to `currentFolder`.
-3. Editor: tag chips + add-tag field, mirroring the desktop editor. Writing
-   `labels` is already lossless in the model layer.
+- `Note`, `ChecklistItem`, `NoteType`, `SyncStatus` with the exact JSON names;
+  unknown keys captured in an `extra: Map<String, JsonElement>` and written
+  back verbatim; optional fields omitted, never null.
+- `toMarkdown()` and `markdownFilename()` — Unicode-keeping, 200-byte cap.
+- Store over a chosen vault directory (SAF tree URI): load one folder level
+  deep, atomic write + mirror, folder create/move/delete/prune, trash vs hard
+  delete, `deletions.json` append, retention sweep, stable `deviceId`.
+- `preview()`, relative time, luminance check.
 
-Selecting a folder clears the tag and vice versa — one active target at a
-time, same as the desktop sidebar. No AND-ing of folder × tag; nobody asked
-for it.
+**Tests (the only ones that must exist at this depth):**
+round-trip a JSON blob with unknown fields → byte-identical output; a note with
+colour+pin+folder+archive+labels survives a Markdown mirror round trip; Greek
+and 693-byte titles produce sane filenames; checklist sort rewrites `order` and
+`originalOrder`.
 
----
-
-## Phase 3 — The rail and drawer
-
-Replace `FilterChipRow` at the top of `MainScreen` with:
-
-- `ModalNavigationDrawer` for the expanded state (Compose gives us the scrim,
-  swipe-to-open, and back handling free — do not hand-roll it).
-- A permanent `Row` in the content: 56 dp `NavigationRail`-style column of
-  glyph badges, then the notes pane.
-- Rail order = desktop sidebar order: **All notes, Pinned, Archived, Trash**,
-  divider, folders, divider, tags.
-- Tap a badge → filter. Long-press a badge → its name in a tooltip, for when
-  two folders share an emoji.
-- The hamburger in the top bar opens the drawer: same list, with names,
-  counts, and the ⋮ menus (rename/delete) that don't fit on a rail.
-- Selected item: filled badge. Everything else: outline.
-
-The rail is hidden in three places — while the editor is open, during
-multi-select, and when a search query is active. Search results are global;
-a folder rail next to them is a lie.
+**Gate:** point it at a copy of a desktop vault, load every note, write one
+back, and `diff -r` shows exactly the one intended change.
 
 ---
 
-## Phase 4 — Search where the thumb is
+## Phase 2 — List, editor, and the rail
 
-You said it yourself: in Keep you ended up typing into search for
-everything. So search is not a toolbar icon.
+The screen, against local files only. Sync comes later; an app that cannot
+edit offline is not worth syncing.
 
-- Persistent pill `SearchBar` pinned above the grid, Keep-style, collapsing
-  with scroll but one tap from anywhere.
-- Types over title, body, checklist items, folder name and tags — the whole
-  vault, ignoring the current filter.
-- Rows show which folder/tag a hit came from, using the Phase 1 glyph. That
-  is the payoff: search stays the fast path, but you still learn where things
-  live, which Keep never told you.
-- Existing `SEARCH_DEBOUNCE_MS` debounce stays as-is.
+1. Note list: staggered colour cards, previews, relative time, FAB, persistent
+   search pill (`MAP.md §2` search semantics), sort control.
+2. Editor: title, markdown body, autosave + "Saved", undo/redo on the body,
+   colour swatches, pin, archive, trash/restore, tag chips.
+3. Checklist editor: check, delete, multiline items, completed divider,
+   one-time sort, drag-to-reorder.
+4. **The rail** (`MAP.md §8`) — `glyphFor(name)` first, with its unit test
+   (`📚 Study`→`📚`, `Δουλειά`→`Δ`, `work`→`W`, ZWJ family → whole cluster,
+   `""`→`•`), then the 56 dp badge column and the expandable drawer. Hidden in
+   editor / multi-select / active search.
+5. Views: Home (loose only), Pinned, Archived, Trash + retention, folders,
+   tags with counts.
+6. Multi-select bar (`MAP.md §4`).
 
----
-
-## Phase 5 — Fit and finish
-
-- Staggered grid stays (upstream `NotesStaggeredGrid` already does Keep's
-  layout). 2 columns portrait, 3 landscape.
-- Tablet: rail stays permanently expanded to the full drawer above 600 dp
-  width — same breakpoint idea as the desktop's 900/1200 px tiers.
-- Dark mode: verify the glyph badges against `ColorPalettes.kt`, which
-  already carries the shared 12-colour Keep palette.
+**Gate:** a full day of real use on the phone with a vault copy; every change
+made on the phone is legible to the desktop app when the copy is opened there.
 
 ---
 
-## Explicitly not in v1
+## Phase 3 — Sync
 
-- Filtering by folder **and** tag at once.
-- Reordering or pinning rail items — order is All/Pinned/Archived/Trash, then
-  alphabetical. Add a manual order only after the rail proves too long in
-  real use.
-- An emoji **picker** for folders. Emoji go in the name, typed from the
-  keyboard, exactly as they do today on the desktop. A picker adds a stored
-  field the desktop doesn't have and the sync format doesn't carry.
-- Home-screen widgets, biometric lock — upstream has them, they are untouched.
+WebDAV client against the desktop server (`MAP.md §5`).
+
+- Endpoint + Basic credentials, connection test, per-network profile so
+  switching Wi-Fi does not mean retyping a host.
+- Pull/push with last-write-wins on `updatedAt`; `deletions.json` respected in
+  both directions; offline queue; never block editing on the network.
+- Explicit conflict surface for `CONFLICT` rather than silent overwrite.
+
+**Gate:** create/edit/delete on each device with the other offline, reconnect,
+and both vaults converge — including a delete that must stay deleted.
 
 ---
 
-## Risks
+## Phase 4 — Import and backup
 
-- **Fork drift.** Once we edit `MainScreen.kt` and `MainViewModel.kt`, pulling
-  upstream fixes gets painful. Accepted: those two files are exactly what we
-  came to replace. Keep changes out of `sync/`, `models/` and `storage/` so
-  the parts that talk to the desktop stay mergeable.
-- **Emoji rendering** varies by OEM font. The letter fallback covers it.
-- **Rail width on small phones.** 56 dp off a 360 dp screen is 15%. If two
-  columns of cards get cramped, the rail becomes auto-hiding on scroll
-  before we shrink the cards.
+Keep `.zip`, Obsidian vault, whole-vault `.zip` export (`MAP.md §6–7`). Dry-run
+summary before any write, automatic backup first, idempotent on re-run.
+
+**Gate:** the real 161-note Keep archive imports to the same counts the desktop
+produced.
+
+---
+
+## Deferred, on purpose
+
+- Attachments / images — parked on both sides; do not half-build them.
+- Biometric or PIN lock, home-screen widgets, HTML-paste conversion — real
+  Android features, but none of them is why this app exists.
+- Nested folders, a second sync protocol, `.ics` export — see `MAP.md §9`.
