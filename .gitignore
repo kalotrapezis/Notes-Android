@@ -22,3 +22,8 @@ key.properties
 /app/src/main/assets/changelog.md
 /app/src/main/assets/changelog.de.md
 /app/src/main/assets/contributors.json
+
+# Android
+/build
+/app/build
+/.kotlin
