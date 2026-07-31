@@ -221,7 +221,14 @@ private fun AboutSection(state: UiState) {
     Spacer(Modifier.height(8.dp))
     InfoRow("Device id", state.deviceId)
     InfoRow("Licence", "AGPL-3.0")
-    InfoRow("Format", "inventory69/simple-notes-sync")
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "Written from scratch, not a fork. The vault format — JSON field names, " +
+            "the Markdown mirror, the deletion ledger — comes from " +
+            "inventory69/simple-notes-sync (AGPL-3.0), reproduced so one vault " +
+            "stays readable by either app.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Spacer(Modifier.height(8.dp))
     Text(
         "Import from Google Keep or an Obsidian vault, backups, and converting " +

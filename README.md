@@ -12,6 +12,24 @@ files stay readable by every app that speaks it.
 - [MAP.md](MAP.md) — the spec: file formats and how every feature behaves.
 - [PLAN.md](PLAN.md) — build order and the gate for each phase.
 
+## Credits
+
+Not a fork — no upstream source was copied into this repository, and the
+Compose UI, storage layer and WebDAV client here were written from scratch.
+What *is* borrowed is the thing that matters most: the **on-disk format**.
+
+- [inventory69/simple-notes-sync](https://github.com/inventory69/simple-notes-sync)
+  (AGPL-3.0) defines the vault this app reads and writes: the `notes/<uuid>.json`
+  field names and enum spellings, the `notes-md/` Markdown mirror with its
+  frontmatter key order, the one-level folder layout, and the
+  `notes/deletions.json` tombstone ledger. Those choices are reproduced here
+  deliberately, so one vault stays usable by either app.
+- **Notes** for Linux (the GTK4 desktop app in this project's sibling
+  directory) is the sync server and the source of this app's feature spec —
+  views, sorting, search scope, retention and colour palette all follow it.
+
+This app is released under the same licence as the format it speaks.
+
 Licensed AGPL-3.0 (see [LICENSE](LICENSE)).
 
 ## Build
