@@ -548,10 +548,12 @@ private fun NoteCard(
                     color = if (tint != null) onTint else Color.Unspecified,
                     modifier = Modifier.weight(1f),
                 )
+                val iconTint = if (tint != null) onTint else scheme.onSurfaceVariant
                 when {
-                    inTrash -> Icon(Icons.Default.Delete, null, Modifier.size(16.dp))
-                    note.isPinned -> Icon(Icons.Default.PushPin, null, Modifier.size(16.dp))
-                    note.noteType == NoteType.CHECKLIST -> Icon(Icons.Default.CheckBox, null, Modifier.size(16.dp))
+                    inTrash -> Icon(Icons.Default.Delete, null, Modifier.size(16.dp), tint = iconTint)
+                    note.isPinned -> Icon(Icons.Default.PushPin, null, Modifier.size(16.dp), tint = iconTint)
+                    note.noteType == NoteType.CHECKLIST ->
+                        Icon(Icons.Default.CheckBox, null, Modifier.size(16.dp), tint = iconTint)
                 }
             }
             val preview = note.preview()
@@ -585,7 +587,11 @@ private fun BulkBar(vm: NotesViewModel, state: UiState) {
     Surface(tonalElevation = 3.dp) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ vm.clearSelection() }) { Icon(Icons.Default.Close, "Cancel") }
-            Text("${state.selected.size} selected", Modifier.weight(1f))
+            Text(
+                "${state.selected.size}",
+                Modifier.weight(1f),
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            )
             IconButton({ vm.selectAll() }) { Icon(Icons.Default.SelectAll, "Select all") }
             IconButton({ vm.bulkPin() }) { Icon(Icons.Default.PushPin, "Pin") }
             Box {

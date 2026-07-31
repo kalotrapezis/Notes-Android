@@ -295,6 +295,13 @@ Default name `notes-backup-YYYY-MM-DD.zip`. Read-only over the vault.
   pastel is unreadable. Colour shows on list cards, and as one dot in the
   editor's bottom bar.
 - Editor order, top to bottom: title · body · tags · format bar · keyboard.
+- **Read view** (app-bar toggle, text notes only) renders the Markdown instead
+  of showing its markers: headings, bold/italic/strike/code, bullets, numbered
+  lists, task boxes, quotes, fenced blocks. Tap the text to go back to editing.
+  Hand-rolled in `ui/Markdown.kt` — no Markdown dependency for one subset.
+- On a coloured list card the pin, trash and checklist icons take the same
+  black/white contrast decision as the title text.
+- Multi-select shows just the count; the label crowded out the actions.
 - Adding a tag offers the vault's existing tags first, then a field for a new
   one, so a tag does not end up with three spellings.
 - The four fixed views use drawn icons, not emoji — emoji render at the mercy

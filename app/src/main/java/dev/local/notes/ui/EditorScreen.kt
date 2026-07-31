@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.MoreVert
@@ -93,6 +95,7 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
     var colors by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
+    var reading by remember(note.id) { mutableStateOf(false) }
 
     // Autosave. ponytail: a 500 ms debounce, not a diff engine — a note is a
     // few KB, so a whole-file write per pause is cheaper than tracking spans.
@@ -120,6 +123,15 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
                             Icon(Icons.Default.DeleteForever, "Delete permanently")
                         }
                     } else {
+                        if (note.noteType != NoteType.CHECKLIST) {
+                            IconButton({ reading = !reading }) {
+                                Icon(
+                                    if (reading) Icons.Default.Edit else Icons.Default.Visibility,
+                                    if (reading) "Edit" else "Read view",
+                                    tint = if (reading) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                )
+                            }
+                        }
                         IconButton({ vm.togglePin(note) }) {
                             Icon(
                                 Icons.Default.PushPin,
@@ -174,6 +186,18 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
             Box(Modifier.weight(1f)) {
                 if (note.noteType == NoteType.CHECKLIST) {
                     ChecklistEditor(vm, note)
+                } else if (reading) {
+                    // Read view: the same text with the markers resolved. Tap to
+                    // get back to editing, since that is what a tap means here.
+                    Text(
+                        renderMarkdown(body.text),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .clickable { reading = false }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 } else {
                     TextField(
                         value = body,
@@ -190,7 +214,7 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
                 Row(verticalAlignment = Alignment.Top) {
                     ColourDot(note.color) { colors = true }
-                    if (note.noteType != NoteType.CHECKLIST) {
+                    if (note.noteType != NoteType.CHECKLIST && !reading) {
                         FormatToolbar { wrap, prefix -> body = applyFormat(body, wrap, prefix) }
                     }
                 }
