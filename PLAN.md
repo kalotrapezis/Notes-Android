@@ -124,8 +124,18 @@ WebDAV client against the desktop server (`MAP.md §5`).
   both directions; offline queue; never block editing on the network.
 - Explicit conflict surface for `CONFLICT` rather than silent overwrite.
 
-**Gate:** create/edit/delete on each device with the other offline, reconnect,
-and both vaults converge — including a delete that must stay deleted.
+**Gate:** ✅ driven against a stand-in WebDAV server (`scratchpad/davtest.py`,
+same verbs as the desktop's): push of two notes + mirrors, pull of a
+server-written Greek note into a new folder, a server-side `deletions.json`
+entry removing that note from the phone, and last-write-wins proven in both
+directions. An unknown field (`reminderAt`) survived the phone round trip.
+Not yet run against the real desktop app — that is the remaining check.
+
+**Deferred out of Phase 3:**
+- Per-network profiles — reading the SSID needs location permission on modern
+  Android; revisit only if switching networks proves annoying in practice.
+- An explicit CONFLICT screen. The contract is last-write-wins, and inventing a
+  merge UI the desktop does not have would put the two apps out of step.
 
 ---
 
@@ -136,6 +146,10 @@ summary before any write, automatic backup first, idempotent on re-run.
 
 **Gate:** the real 161-note Keep archive imports to the same counts the desktop
 produced.
+
+**Not started — and deliberately last.** Importing happens once, on the machine
+that holds the archive, and the results reach the phone through sync. Build this
+only if importing from the phone turns out to be something you actually want.
 
 ---
 

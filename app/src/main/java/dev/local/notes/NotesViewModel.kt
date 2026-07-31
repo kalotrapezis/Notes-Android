@@ -5,7 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.local.notes.data.Note
 import dev.local.notes.data.NoteType
+import dev.local.notes.data.ServerConfig
 import dev.local.notes.data.Store
+import dev.local.notes.data.WebDavSync
 import dev.local.notes.data.matches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +53,9 @@ data class UiState(
     val sortAscending: Boolean = false,
     val selected: Set<String> = emptySet(),
     val openNoteId: String? = null,
+    val server: ServerConfig = ServerConfig("", "", ""),
+    val syncing: Boolean = false,
+    val syncMessage: String? = null,
 ) {
     val selecting get() = selected.isNotEmpty()
     val openNote get() = notes.firstOrNull { it.id == openNoteId }
@@ -66,6 +71,11 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
             sortField = runCatching { SortField.valueOf(prefs.getString("sortField", "")!!) }
                 .getOrDefault(SortField.UPDATED),
             sortAscending = prefs.getBoolean("sortAsc", false),
+            server = ServerConfig(
+                prefs.getString("serverUrl", "")!!,
+                prefs.getString("serverUser", "")!!,
+                prefs.getString("serverPass", "")!!,
+            ),
         )
     )
     val state = _state.asStateFlow()
@@ -74,6 +84,9 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.sweepTrash(prefs.getInt("retentionDays", 0)) }
             reload()
+            // Sync on open: the desktop is the server, so whatever it has been
+            // doing since the phone was last online lands before the first tap.
+            if (_state.value.server.configured) syncNow()
         }
     }
 
@@ -150,6 +163,38 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeTag(note: Note, tag: String) =
         update(note.copy(labels = (note.labels.orEmpty() - tag).ifEmpty { null }))
+
+    // --- sync --------------------------------------------------------------
+
+    fun saveServer(config: ServerConfig) {
+        prefs.edit()
+            .putString("serverUrl", config.url)
+            .putString("serverUser", config.user)
+            .putString("serverPass", config.password)
+            .apply()
+        _state.update { it.copy(server = config) }
+    }
+
+    fun syncNow() {
+        val config = _state.value.server
+        if (!config.configured || _state.value.syncing) return
+        viewModelScope.launch {
+            _state.update { it.copy(syncing = true, syncMessage = null) }
+            val result = withContext(Dispatchers.IO) { WebDavSync(store, config).run() }
+            reload()
+            _state.update { it.copy(syncing = false, syncMessage = result.summary()) }
+        }
+    }
+
+    fun testServer(config: ServerConfig) {
+        viewModelScope.launch {
+            _state.update { it.copy(syncing = true, syncMessage = null) }
+            val error = withContext(Dispatchers.IO) { WebDavSync(store, config).test() }
+            _state.update { it.copy(syncing = false, syncMessage = error ?: "Connected") }
+        }
+    }
+
+    fun clearSyncMessage() = _state.update { it.copy(syncMessage = null) }
 
     // --- folders / tags ----------------------------------------------------
 

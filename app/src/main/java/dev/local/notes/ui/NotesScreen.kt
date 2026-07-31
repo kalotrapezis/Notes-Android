@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -99,6 +101,7 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     val scope = rememberCoroutineScope()
     var newFolder by remember { mutableStateOf(false) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -107,7 +110,8 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                 SidebarList(state, expanded = true, onPick = {
                     vm.setFilter(it)
                     scope.launch { drawer.close() }
-                }, onDeleteFolder = vm::deleteFolder, onDeleteTag = vm::deleteTag)
+                }, onDeleteFolder = vm::deleteFolder, onDeleteTag = vm::deleteTag,
+                    onSettings = { settings = true; scope.launch { drawer.close() } })
             }
         },
     ) {
@@ -128,6 +132,7 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                             vm::setSort,
                             onNewFolder = { newFolder = true },
                             onEmptyTrash = { confirmEmpty = true },
+                            onSync = vm::syncNow,
                         )
                     }
                     NoteGrid(vm, state)
@@ -135,6 +140,15 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
             }
         }
     }
+
+    if (settings) ServerDialog(
+        initial = state.server,
+        busy = state.syncing,
+        message = state.syncMessage,
+        onDismiss = { settings = false; vm.clearSyncMessage() },
+        onTest = vm::testServer,
+        onSave = { vm.saveServer(it); vm.syncNow() },
+    )
 
     if (confirmEmpty) AlertDialog(
         onDismissRequest = { confirmEmpty = false },
@@ -227,6 +241,7 @@ private fun SidebarList(
     onPick: (Filter) -> Unit,
     onDeleteFolder: (String) -> Unit,
     onDeleteTag: (String) -> Unit,
+    onSettings: () -> Unit,
 ) {
     LazyColumn(Modifier.padding(8.dp)) {
         items(FIXED) { (name, filter, glyph) ->
@@ -246,6 +261,15 @@ private fun SidebarList(
         items(state.tags.entries.toList()) { (t, count) ->
             DrawerRow(glyphFor(t), t, count, state.filter == Filter.Tag(t),
                 onClick = { onPick(Filter.Tag(t)) }, onDelete = { onDeleteTag(t) })
+        }
+        item {
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            NavigationDrawerItem(
+                icon = { Icon(Icons.Default.Settings, null) },
+                label = { Text("Server & sync") },
+                selected = false,
+                onClick = onSettings,
+            )
         }
     }
 }
@@ -306,6 +330,7 @@ private fun SortRow(
     onSort: (SortField, Boolean) -> Unit,
     onNewFolder: () -> Unit,
     onEmptyTrash: () -> Unit,
+    onSync: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -334,6 +359,11 @@ private fun SortRow(
             }
         }
         Spacer(Modifier.weight(1f))
+        if (state.server.configured) {
+            IconButton(onSync, enabled = !state.syncing) {
+                Icon(Icons.Default.Sync, if (state.syncing) "Syncing" else "Sync now")
+            }
+        }
         if (state.filter == Filter.Trash) {
             TextButton(onEmptyTrash) { Text("Empty trash") }
         } else {
@@ -487,3 +517,49 @@ fun TextPrompt(title: String, label: String, onDismiss: () -> Unit, onConfirm: (
     )
 }
 
+
+/** Server & sync settings — the desktop app's Settings → Server details. */
+@Composable
+private fun ServerDialog(
+    initial: dev.local.notes.data.ServerConfig,
+    busy: Boolean,
+    message: String?,
+    onDismiss: () -> Unit,
+    onTest: (dev.local.notes.data.ServerConfig) -> Unit,
+    onSave: (dev.local.notes.data.ServerConfig) -> Unit,
+) {
+    var url by remember { mutableStateOf(initial.url) }
+    var user by remember { mutableStateOf(initial.user) }
+    var pass by remember { mutableStateOf(initial.password) }
+    val config = dev.local.notes.data.ServerConfig(url.trim(), user.trim(), pass)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Server & sync") },
+        text = {
+            Column {
+                Text(
+                    "The desktop app is the server: copy the address, user and " +
+                        "password from its Settings → Server.",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(url, { url = it }, label = { Text("Address") },
+                    placeholder = { Text("http://192.168.1.20:8080") }, singleLine = true)
+                OutlinedTextField(user, { user = it }, label = { Text("User") }, singleLine = true)
+                OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true)
+                if (busy || message != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(if (busy) "Working…" else message!!)
+                }
+            }
+        },
+        confirmButton = { TextButton({ onSave(config); onDismiss() }) { Text("Save & sync") } },
+        dismissButton = {
+            Row {
+                TextButton({ onTest(config) }, enabled = !busy) { Text("Test") }
+                TextButton(onDismiss) { Text("Close") }
+            }
+        },
+    )
+}
