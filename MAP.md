@@ -10,8 +10,8 @@ app, plus the file formats both sides must agree on byte-for-byte.
 `PLAN.md` is the build order. When they disagree, MAP.md describes the target
 and PLAN.md is stale.
 
-Nothing here is implemented yet — the repo was reset to a clean slate on
-2026-07-30 (upstream fork removed; recoverable at commit `b6c6d45`).
+Built as of 2026-07-31: §1–§5 and §8 all run on a real phone against the
+desktop server. §6 (import) and §7 (backup) are not built — see PLAN.md.
 
 ---
 
