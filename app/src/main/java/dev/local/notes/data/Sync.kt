@@ -17,8 +17,35 @@ import java.util.concurrent.TimeUnit
 
 data class ServerConfig(val url: String, val user: String, val password: String) {
     val configured get() = url.isNotBlank()
-    /** Always ends in `/`, so relative paths append cleanly. */
-    val base get() = if (url.endsWith("/")) url else "$url/"
+
+    /**
+     * The address as typed, made usable: a bare `192.168.1.14` becomes
+     * `http://192.168.1.14/` — people type the IP off the desktop's screen, not
+     * a URL. Always ends in `/` so relative paths append cleanly.
+     */
+    val base: String
+        get() {
+            val trimmed = url.trim()
+            val withScheme = if (trimmed.contains("://")) trimmed else "http://$trimmed"
+            return if (withScheme.endsWith("/")) withScheme else "$withScheme/"
+        }
+
+    /**
+     * What is obviously wrong before a single packet is sent. A missing port is
+     * the common one — the desktop serves on a generated port, so there is no
+     * sane default to assume, and without it this would sit on :80 and time out.
+     */
+    fun problem(): String? {
+        val host = base.removePrefix("http://").removePrefix("https://").substringBefore("/")
+        return when {
+            host.isEmpty() -> "Enter the address the desktop shows in Settings → Server."
+            !host.contains(":") ->
+                "No port in the address. The desktop shows it in Settings → Server — " +
+                    "try ${base.trimEnd('/')}:PORT/"
+            host.substringAfterLast(":").toIntOrNull() == null -> "That port is not a number."
+            else -> null
+        }
+    }
 }
 
 data class SyncResult(
@@ -27,8 +54,11 @@ data class SyncResult(
     val deleted: Int = 0,
     val error: String? = null,
 ) {
-    fun summary() = error?.let { "Sync failed: $it" }
-        ?: "Synced — $pulled in, $pushed out, $deleted removed"
+    fun summary() = when {
+        error != null -> error
+        pulled + pushed + deleted == 0 -> "Everything synced"
+        else -> "Synced — $pulled in, $pushed out, $deleted removed"
+    }
 }
 
 /**
@@ -49,16 +79,30 @@ class WebDavSync(private val store: Store, private val config: ServerConfig) {
 
     private val auth = Credentials.basic(config.user, config.password)
 
-    fun test(): String? = try {
+    fun test(): String? = config.problem() ?: try {
         propfind("notes/").let { null }
     } catch (e: Exception) {
-        e.message ?: e.toString()
+        friendly(e)
     }
 
-    fun run(): SyncResult = try {
-        reconcile()
-    } catch (e: Exception) {
-        SyncResult(error = e.message ?: e.toString())
+    fun run(): SyncResult {
+        config.problem()?.let { return SyncResult(error = it) }
+        return try {
+            reconcile()
+        } catch (e: Exception) {
+            SyncResult(error = friendly(e))
+        }
+    }
+
+    /** Network exceptions name a class, not a cause; say what actually happened. */
+    private fun friendly(e: Exception): String = when {
+        e is java.net.SocketTimeoutException ->
+            "No answer from ${config.base} — check the phone is on the same Wi-Fi and the desktop's server is running."
+        e is java.net.ConnectException -> "Connection refused by ${config.base} — is the port right?"
+        e is java.net.UnknownHostException -> "Cannot find that address."
+        e.message?.contains("HTTP 401") == true -> "Wrong user or password."
+        e.message?.contains("HTTP 404") == true -> "Server reached, but no notes folder there."
+        else -> e.message ?: e.toString()
     }
 
     private fun reconcile(): SyncResult {
@@ -81,17 +125,29 @@ class WebDavSync(private val store: Store, private val config: ServerConfig) {
 
         // 2. Remote → local for anything newer or unseen.
         val local = store.loadAll().associateBy { it.id }
-        val remotePaths = listNoteFiles()
+        val entries = listNoteFiles()
+        val seenStamps = loadStamps()
+        val freshStamps = HashMap<String, String>()
         var pulled = 0
-        // id → (remote path, remote updatedAt); every remote file is fetched
-        // exactly once, and the push below reuses what the pull already read.
+        // id → (remote path, remote updatedAt); the push below reuses whatever
+        // the pull already knows, so no file is fetched twice.
         val remote = HashMap<String, Pair<String, Long>>()
-        for (path in remotePaths) {
-            val note = runCatching { Note.fromJson(Json.parseToJsonElement(get(path)).jsonObject) }
+        for (entry in entries) {
+            val id = entry.path.substringAfterLast('/').removeSuffix(".json")
+            val here = local[id]
+            // Unchanged since the last successful sync, and we still hold it:
+            // no reason to spend a request. Without this, opening the app
+            // re-downloaded every note in the vault, every time.
+            if (here != null && entry.modified.isNotEmpty() && seenStamps[entry.path] == entry.modified) {
+                remote[id] = entry.path to here.updatedAt
+                freshStamps[entry.path] = entry.modified
+                continue
+            }
+            val note = runCatching { Note.fromJson(Json.parseToJsonElement(get(entry.path)).jsonObject) }
                 .getOrNull() ?: continue
             if (note.id in deadIds) continue
-            remote[note.id] = path to note.updatedAt
-            val here = local[note.id]
+            remote[note.id] = entry.path to note.updatedAt
+            freshStamps[entry.path] = entry.modified
             if (here == null || note.updatedAt > here.updatedAt) {
                 store.save(note.copy(syncStatus = SyncStatus.SYNCED))
                 pulled++
@@ -113,9 +169,33 @@ class WebDavSync(private val store: Store, private val config: ServerConfig) {
             // A note that moved folder leaves a stale copy in the old one.
             if (remotePath != null && remotePath != "notes/$dir${note.id}.json") delete(remotePath)
             store.save(note.copy(syncStatus = SyncStatus.SYNCED))
+            // Our own upload changes the server's mtime; drop the stamp so the
+            // next run re-reads that one file rather than trusting a stale one.
+            freshStamps.remove("notes/$dir${note.id}.json")
             pushed++
         }
+        saveStamps(freshStamps)
         return SyncResult(pulled, pushed, deleted)
+    }
+
+    // --- what the server looked like last time ------------------------------
+
+    private val stampFile get() = File(store.root, ".sync-stamps.json")
+
+    private fun loadStamps(): Map<String, String> = runCatching {
+        (Json.parseToJsonElement(stampFile.readText()) as JsonObject)
+            .mapValues { (_, v) -> (v as JsonPrimitive).content }
+    }.getOrDefault(emptyMap())
+
+    private fun saveStamps(stamps: Map<String, String>) {
+        runCatching {
+            stampFile.writeText(
+                Json.encodeToString(
+                    JsonObject.serializer(),
+                    JsonObject(stamps.mapValues { (_, v) -> JsonPrimitive(v) }),
+                )
+            )
+        }
     }
 
     // --- ledger ------------------------------------------------------------
@@ -138,18 +218,19 @@ class WebDavSync(private val store: Store, private val config: ServerConfig) {
 
     // --- WebDAV verbs ------------------------------------------------------
 
-    /** Note JSON paths, one folder level deep (MAP.md §1). */
-    private fun listNoteFiles(): List<String> {
+    /** One remote entry: its vault-relative path and the server's mtime, if given. */
+    private data class Entry(val path: String, val modified: String)
+
+    /** Note JSON files, one folder level deep (MAP.md §1). */
+    private fun listNoteFiles(): List<Entry> {
         val top = propfind("notes/")
-        val files = top.filter { it.endsWith(".json") && it != "notes/${Store.DELETIONS}" }
-        val folders = top.filter { it.endsWith("/") && it != "notes/" }
-        return files + folders.flatMap { f ->
-            propfind(f).filter { it.endsWith(".json") && it != "notes/${Store.DELETIONS}" }
-        }
+        val isNote = { e: Entry -> e.path.endsWith(".json") && e.path != "notes/${Store.DELETIONS}" }
+        val folders = top.filter { it.path.endsWith("/") && it.path != "notes/" }
+        return top.filter(isNote) + folders.flatMap { propfind(it.path).filter(isNote) }
     }
 
-    /** Depth-1 listing, returned as vault-relative paths. */
-    private fun propfind(path: String): List<String> {
+    /** Depth-1 listing, as vault-relative paths plus each entry's mtime. */
+    private fun propfind(path: String): List<Entry> {
         val req = Request.Builder()
             .url(config.base + path)
             .header("Authorization", auth)
@@ -158,12 +239,19 @@ class WebDavSync(private val store: Store, private val config: ServerConfig) {
             .build()
         val body = http.newCall(req).execute().use { r -> ok(r).body?.string().orEmpty() }
         val basePath = URI(config.base).path.trimEnd('/')
-        // Href, whatever namespace prefix the server picked.
-        return Regex("<[^>]*href>([^<]*)</[^>]*href>", RegexOption.IGNORE_CASE)
+        // Per <response> block, so an href keeps its own mtime. Namespace
+        // prefixes vary by server, hence the wildcard element names.
+        return Regex("<[^>]*response[^>]*>(.*?)</[^>]*response>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
             .findAll(body)
-            .map { java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
-            .map { it.removePrefix(basePath).trimStart('/') }
-            .filter { it.isNotEmpty() && it != path }
+            .mapNotNull { block ->
+                val inner = block.groupValues[1]
+                val href = Regex("<[^>]*href>([^<]*)</[^>]*href>", RegexOption.IGNORE_CASE)
+                    .find(inner)?.groupValues?.get(1) ?: return@mapNotNull null
+                val modified = Regex("<[^>]*getlastmodified[^>]*>([^<]*)</[^>]*getlastmodified>", RegexOption.IGNORE_CASE)
+                    .find(inner)?.groupValues?.get(1).orEmpty()
+                val rel = java.net.URLDecoder.decode(href, "UTF-8").removePrefix(basePath).trimStart('/')
+                if (rel.isEmpty() || rel == path) null else Entry(rel, modified)
+            }
             .toList()
     }
 

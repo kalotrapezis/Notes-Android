@@ -204,11 +204,32 @@ class VaultTest {
     }
 
     @Test
+    fun `a bare IP gets a scheme, and a missing port is named`() {
+        val bare = dev.local.notes.data.ServerConfig("192.168.1.14", "u", "p")
+        assertEquals("http://192.168.1.14/", bare.base)
+        assertTrue(bare.problem()!!.contains("port"))
+
+        val full = dev.local.notes.data.ServerConfig("192.168.1.14:8080", "u", "p")
+        assertEquals("http://192.168.1.14:8080/", full.base)
+        assertNull(full.problem())
+
+        val typed = dev.local.notes.data.ServerConfig("http://nas.local:9000/", "u", "p")
+        assertEquals("http://nas.local:9000/", typed.base)
+        assertNull(typed.problem())
+    }
+
+    @Test
     fun `glyphFor takes the emoji, else the first letter`() {
         assertEquals("📚", glyphFor("📚 Study"))
         assertEquals("Δ", glyphFor("Δουλειά"))
         assertEquals("W", glyphFor("work"))
         assertEquals("👨‍👩‍👦", glyphFor("👨‍👩‍👦 Family"))
         assertEquals("•", glyphFor("  "))
+        // The real vault trails its emoji, which the leading-cluster rule missed.
+        assertEquals("🩺", glyphFor("Ιατρικά 🩺"))
+        assertEquals("🛍", glyphFor("Ψώνια 🛍️").trimEnd('\uFE0F'))
+        assertEquals("❗", glyphFor("Συμαντκό ❗"))
+        assertEquals("🚸", glyphFor("Σχολείο🚸"))
+        assertEquals("3", glyphFor("3ο Δημοτικό"))
     }
 }

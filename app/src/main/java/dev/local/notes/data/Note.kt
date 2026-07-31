@@ -272,33 +272,48 @@ fun iso8601(millis: Long): String =
         .format(Date(millis))
 
 /**
- * Leading emoji of a folder/tag name, else its first letter uppercased — the
- * sidebar rail's whole vocabulary (MAP.md §8).
+ * The rail's glyph for a folder or tag: its emoji if the name has one ANYWHERE,
+ * else the first letter uppercased (MAP.md §8).
+ *
+ * Not just the leading cluster — real folder names here read `Ιατρικά 🩺`, with
+ * the emoji trailing, and taking the first character turned every one of them
+ * into an indistinguishable Greek letter.
  */
 fun glyphFor(name: String): String {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return "•"
-    // Grapheme cluster, not first(): 📚 is a surrogate pair and 👨‍👩‍👦 a ZWJ sequence.
+
+    // Grapheme clusters, not chars: 📚 is a surrogate pair and 👨‍👩‍👦 a ZWJ sequence.
     val it = BreakIterator.getCharacterInstance()
     it.setText(trimmed)
+    var start = 0
     var end = it.next()
-    if (end == BreakIterator.DONE) end = trimmed.length
-    // The JVM's BreakIterator splits ZWJ emoji (👨‍👩‍👦 → three clusters) while
-    // Android's ICU does not; join them by hand so the rail shows one glyph on
-    // both. Also swallows a trailing variation selector.
-    while (end < trimmed.length && (trimmed[end] == ZWJ || trimmed[end] == VARIATION_SELECTOR)) {
-        val joined = trimmed[end] == ZWJ
-        end++
-        if (joined && end < trimmed.length) end += Character.charCount(trimmed.codePointAt(end))
+    var first: String? = null
+    while (end != BreakIterator.DONE) {
+        var stop = end
+        // The JVM's BreakIterator splits ZWJ emoji (👨‍👩‍👦 → three clusters) while
+        // Android's ICU does not; join them by hand so both agree. Also swallows
+        // a trailing variation selector (🛍️ = 🛍 + U+FE0F).
+        while (stop < trimmed.length && (trimmed[stop] == ZWJ || trimmed[stop] == VARIATION_SELECTOR)) {
+            val joined = trimmed[stop] == ZWJ
+            stop++
+            if (joined && stop < trimmed.length) stop += Character.charCount(trimmed.codePointAt(stop))
+        }
+        val cluster = trimmed.substring(start, stop)
+        if (isPictographic(cluster.codePointAt(0))) return cluster
+        if (first == null && Character.isLetterOrDigit(cluster.codePointAt(0))) first = cluster
+        start = stop
+        it.setText(trimmed)
+        end = if (stop >= trimmed.length) BreakIterator.DONE else it.following(stop)
     }
-    val cluster = trimmed.substring(0, end)
-    val cp = cluster.codePointAt(0)
-    val pictographic = Character.getType(cp) == Character.OTHER_SYMBOL.toInt() ||
-        cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF
-    if (pictographic) return cluster
     // Locale.ROOT, or a Turkish phone renders a Greek folder's initial wrong.
-    return cluster.uppercase(Locale.ROOT)
+    return first?.uppercase(Locale.ROOT) ?: "•"
 }
+
+private fun isPictographic(cp: Int): Boolean =
+    Character.getType(cp) == Character.OTHER_SYMBOL.toInt() ||
+        cp in 0x1F000..0x1FAFF ||
+        cp in 0x2600..0x27BF
 
 private const val ZWJ = '\u200D'
 private const val VARIATION_SELECTOR = '\uFE0F'

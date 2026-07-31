@@ -219,6 +219,13 @@ The desktop runs the server; this app is the client.
   expect the endpoint to differ per network: store a profile per network too,
   or accept a manual endpoint switch.
 - **Last-write-wins on `updatedAt`.** No merge, no vector clocks.
+- Each run remembers the server's `getlastmodified` per file (`.sync-stamps.json`
+  in the vault root) and skips downloading anything unchanged. Without it a
+  74-note vault re-downloaded itself on every launch — minutes instead of
+  seconds.
+- The address is taken as typed: a bare `192.168.1.14` becomes
+  `http://192.168.1.14/`, and a missing port is named as such rather than
+  timing out silently on :80.
 - Deletes propagate via `deletions.json`, never by absence.
 - Local-only folders are never uploaded.
 - Offline is the normal state: queue local changes, reconcile on reconnect,
@@ -262,16 +269,24 @@ Default name `notes-backup-YYYY-MM-DD.zip`. Read-only over the vault.
   rail of glyph badges: the leading **emoji** of a folder/tag name, else its
   first letter uppercased. Tap to jump. It expands into a full drawer with
   names, counts and per-row menus.
-  - Glyph rules: first **grapheme cluster** (`BreakIterator`, not `first()` —
-    📚 is a surrogate pair and 👨‍👩‍👦 is a ZWJ sequence); pictographic cluster
-    → that is the glyph; otherwise first letter `uppercase(Locale.ROOT)` so
-    Greek stays Greek; blank name → `•`.
+  - Glyph rules: the **first emoji anywhere in the name** wins — real folders
+    read `Ιατρικά 🩺`, with the emoji trailing, so a leading-character rule
+    turned every one of them into an anonymous Greek letter. Scan by grapheme
+    cluster (`BreakIterator`, not `first()` — 📚 is a surrogate pair, 👨‍👩‍👦 a
+    ZWJ sequence, 🛍️ carries a variation selector); no emoji → first letter
+    `uppercase(Locale.ROOT)` so Greek stays Greek; blank name → `•`.
+  - A collapsed badge also carries a small **folder** or **tag** corner mark,
+    since a column of bare letters says nothing about which section it is in.
   - Badge tinted with the folder colour when there is one; tags get a neutral
     tint.
   - Selected = filled badge, others outline. Long-press shows the full name.
   - Hidden while the editor is open, during multi-select, and while a search
     query is active.
 - Material 3 + dynamic colour, light/dark following the system.
+- **Pull down to sync**, with a written-by-hand loading animation (a pen
+  scribbling on a sheet) and a snackbar carrying the result or the real error.
+- The four fixed views use drawn icons, not emoji — emoji render at the mercy
+  of the system font and never looked like one set.
 
 ---
 

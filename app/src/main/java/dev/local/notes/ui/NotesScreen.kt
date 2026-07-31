@@ -35,6 +35,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
@@ -57,13 +63,18 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +113,17 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     var newFolder by remember { mutableStateOf(false) }
     var confirmEmpty by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+
+    // Sync says what happened where the user is looking, not only inside the
+    // settings dialog they have already closed.
+    LaunchedEffect(state.syncMessage) {
+        val message = state.syncMessage
+        if (message != null && !settings) {
+            snackbar.showSnackbar(message)
+            vm.clearSyncMessage()
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -111,18 +133,25 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                     vm.setFilter(it)
                     scope.launch { drawer.close() }
                 }, onDeleteFolder = vm::deleteFolder, onDeleteTag = vm::deleteTag,
-                    onSettings = { settings = true; scope.launch { drawer.close() } })
+                    onSettings = { settings = true; scope.launch { drawer.close() } },
+                    onNewFolder = { newFolder = true; scope.launch { drawer.close() } })
             }
         },
     ) {
         Scaffold(
             floatingActionButton = { if (!state.selecting) NewNoteFab(vm) },
+            snackbarHost = { SnackbarHost(snackbar) },
         ) { pad ->
             Row(Modifier.padding(pad).statusBarsPadding().fillMaxSize()) {
                 // The rail is a lie next to global search results, and it is in
                 // the way during multi-select — hidden in both (MAP.md §8).
                 if (!state.selecting && state.query.isBlank()) {
-                    Rail(state, onPick = vm::setFilter, onMenu = { scope.launch { drawer.open() } })
+                    Rail(
+                        state,
+                        onPick = vm::setFilter,
+                        onMenu = { scope.launch { drawer.open() } },
+                        onNewFolder = { newFolder = true },
+                    )
                 }
                 Column(Modifier.fillMaxSize()) {
                     if (state.selecting) BulkBar(vm, state) else {
@@ -135,7 +164,7 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                             onSync = vm::syncNow,
                         )
                     }
-                    NoteGrid(vm, state)
+                    RefreshableGrid(vm, state)
                 }
             }
         }
@@ -184,15 +213,22 @@ private fun NewNoteFab(vm: NotesViewModel) {
 
 // --- sidebar ---------------------------------------------------------------
 
+/** The four fixed views. Drawn icons, not emoji — emoji render at the mercy of
+ *  the system font and looked nothing like a set. */
 private val FIXED = listOf(
-    Triple("Home", Filter.Home, "🏠"),
-    Triple("Pinned", Filter.Pinned, "📌"),
-    Triple("Archived", Filter.Archived, "🗄"),
-    Triple("Trash", Filter.Trash, "🗑"),
+    Triple("Home", Filter.Home, Icons.Outlined.Home),
+    Triple("Pinned", Filter.Pinned, Icons.Outlined.PushPin),
+    Triple("Archived", Filter.Archived, Icons.Outlined.Inventory2),
+    Triple("Trash", Filter.Trash, Icons.Outlined.DeleteOutline),
 )
 
 @Composable
-private fun Rail(state: UiState, onPick: (Filter) -> Unit, onMenu: () -> Unit) {
+private fun Rail(
+    state: UiState,
+    onPick: (Filter) -> Unit,
+    onMenu: () -> Unit,
+    onNewFolder: () -> Unit,
+) {
     Column(
         Modifier
             .width(56.dp)
@@ -202,16 +238,19 @@ private fun Rail(state: UiState, onPick: (Filter) -> Unit, onMenu: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open drawer") }
-        FIXED.forEach { (name, filter, glyph) ->
-            RailBadge(glyph, name, state.filter == filter) { onPick(filter) }
+        IconButton(onClick = onNewFolder) { Icon(Icons.Default.CreateNewFolder, "New folder") }
+        FIXED.forEach { (name, filter, icon) ->
+            RailBadge(name, state.filter == filter, icon = icon) { onPick(filter) }
         }
         if (state.folders.isNotEmpty()) RailDivider()
         state.folders.forEach { f ->
-            RailBadge(glyphFor(f), f, state.filter == Filter.Folder(f)) { onPick(Filter.Folder(f)) }
+            RailBadge(f, state.filter == Filter.Folder(f), glyph = glyphFor(f),
+                corner = Icons.Default.Folder) { onPick(Filter.Folder(f)) }
         }
         if (state.tags.isNotEmpty()) RailDivider()
         state.tags.keys.forEach { t ->
-            RailBadge(glyphFor(t), t, state.filter == Filter.Tag(t)) { onPick(Filter.Tag(t)) }
+            RailBadge(t, state.filter == Filter.Tag(t), glyph = glyphFor(t),
+                corner = Icons.Default.Sell) { onPick(Filter.Tag(t)) }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -220,18 +259,44 @@ private fun Rail(state: UiState, onPick: (Filter) -> Unit, onMenu: () -> Unit) {
 @Composable
 private fun RailDivider() = HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
 
+/**
+ * One rail badge: a fixed view's icon, or a folder/tag's glyph with a small
+ * corner mark saying which of the two it is — a collapsed rail is otherwise a
+ * column of anonymous letters.
+ */
 @Composable
-private fun RailBadge(glyph: String, name: String, selected: Boolean, onClick: () -> Unit) {
+private fun RailBadge(
+    name: String,
+    selected: Boolean,
+    glyph: String? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    corner: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit,
+) {
     val colors = androidx.compose.material3.MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .padding(vertical = 4.dp)
-            .size(40.dp)
-            .background(if (selected) colors.secondaryContainer else Color.Transparent, CircleShape)
-            .border(if (selected) 0.dp else 1.dp, colors.outlineVariant, CircleShape)
-            .clickable(onClickLabel = name, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(glyph) }
+    Box(Modifier.padding(vertical = 4.dp)) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .background(if (selected) colors.secondaryContainer else Color.Transparent, CircleShape)
+                .border(if (selected) 0.dp else 1.dp, colors.outlineVariant, CircleShape)
+                .clickable(onClickLabel = name, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) Icon(icon, name, Modifier.size(20.dp)) else Text(glyph ?: "•")
+        }
+        if (corner != null) {
+            Icon(
+                corner,
+                null,
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(13.dp)
+                    .background(colors.surfaceContainerLow, CircleShape),
+                tint = colors.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
@@ -242,11 +307,21 @@ private fun SidebarList(
     onDeleteFolder: (String) -> Unit,
     onDeleteTag: (String) -> Unit,
     onSettings: () -> Unit,
+    onNewFolder: () -> Unit,
 ) {
     LazyColumn(Modifier.padding(8.dp)) {
-        items(FIXED) { (name, filter, glyph) ->
+        item {
             NavigationDrawerItem(
-                icon = { Text(glyph) },
+                icon = { Icon(Icons.Default.CreateNewFolder, null) },
+                label = { Text("New folder…") },
+                selected = false,
+                onClick = onNewFolder,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        }
+        items(FIXED) { (name, filter, icon) ->
+            NavigationDrawerItem(
+                icon = { Icon(icon, null) },
                 label = { Text(name) },
                 selected = state.filter == filter,
                 onClick = { onPick(filter) },
@@ -254,12 +329,12 @@ private fun SidebarList(
         }
         if (state.folders.isNotEmpty()) item { SectionLabel("Folders") }
         items(state.folders) { f ->
-            DrawerRow(glyphFor(f), f, null, state.filter == Filter.Folder(f),
+            DrawerRow(glyphFor(f), f, null, state.filter == Filter.Folder(f), Icons.Default.Folder,
                 onClick = { onPick(Filter.Folder(f)) }, onDelete = { onDeleteFolder(f) })
         }
         if (state.tags.isNotEmpty()) item { SectionLabel("Tags") }
         items(state.tags.entries.toList()) { (t, count) ->
-            DrawerRow(glyphFor(t), t, count, state.filter == Filter.Tag(t),
+            DrawerRow(glyphFor(t), t, count, state.filter == Filter.Tag(t), Icons.Default.Sell,
                 onClick = { onPick(Filter.Tag(t)) }, onDelete = { onDeleteTag(t) })
         }
         item {
@@ -288,13 +363,20 @@ private fun DrawerRow(
     name: String,
     count: Int?,
     selected: Boolean,
+    kind: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
         NavigationDrawerItem(
-            icon = { Text(glyph) },
+            icon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(kind, null, Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(glyph)
+                }
+            },
             label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             badge = { Row { count?.let { Text("$it") }; IconButton({ menu = true }) { Text("⋮") } } },
             selected = selected,
@@ -360,9 +442,7 @@ private fun SortRow(
         }
         Spacer(Modifier.weight(1f))
         if (state.server.configured) {
-            IconButton(onSync, enabled = !state.syncing) {
-                Icon(Icons.Default.Sync, if (state.syncing) "Syncing" else "Sync now")
-            }
+            IconButton(onSync, enabled = !state.syncing) { Icon(Icons.Default.Sync, "Sync now") }
         }
         if (state.filter == Filter.Trash) {
             TextButton(onEmptyTrash) { Text("Empty trash") }
@@ -375,6 +455,30 @@ private fun SortRow(
 private fun SortField.label() = name.lowercase().replaceFirstChar { it.uppercase() }
 
 // --- the grid --------------------------------------------------------------
+
+/** Pull down to sync — the gesture everyone tries first. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RefreshableGrid(vm: NotesViewModel, state: UiState) {
+    PullToRefreshBox(
+        isRefreshing = state.syncing,
+        onRefresh = vm::syncNow,
+        indicator = {
+            if (state.syncing) {
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.TopCenter) {
+                    Surface(shape = CircleShape, tonalElevation = 6.dp, shadowElevation = 4.dp) {
+                        WritingNote(
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        NoteGrid(vm, state)
+    }
+}
 
 @Composable
 private fun NoteGrid(vm: NotesViewModel, state: UiState) {
