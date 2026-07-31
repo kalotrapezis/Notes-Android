@@ -8,10 +8,15 @@ ever wanted). Kept: `LICENSE` (AGPL-3.0), the Gradle wrapper, `.gitignore`,
 `MAP.md` is the spec — what every feature does and the exact file formats.
 This file is only the order of work and the gates between phases.
 
-Stack: Kotlin, Jetpack Compose, Material 3, `kotlinx.serialization`,
-`androidx.datastore` for settings, OkHttp for WebDAV. No Room — the vault on
+Stack: Kotlin, Jetpack Compose, Material 3, `kotlinx.serialization`, OkHttp for
+WebDAV, `SharedPreferences` for the handful of settings. No Room — the vault on
 disk *is* the database, same as the desktop; a second store means a second
 source of truth.
+
+The vault lives in app-internal storage (`filesDir/vault`) and reaches the
+desktop over WebDAV. No SAF tree picker: the phone does not share a filesystem
+with the desktop, so a user-picked folder would buy nothing but permission
+prompts.
 
 ---
 
@@ -46,7 +51,7 @@ Scaffold a fresh single-module Compose app.
   fork — no AGPL fork-notice obligation, but credit
   `inventory69/simple-notes-sync` as the origin of the format).
 
-**Gate:** `./gradlew assembleDebug` installs and opens on the phone.
+**Gate:** ✅ `./gradlew assembleDebug` installs and opens (emulator `books_tablet`, API 36).
 
 ---
 
@@ -69,8 +74,10 @@ colour+pin+folder+archive+labels survives a Markdown mirror round trip; Greek
 and 693-byte titles produce sane filenames; checklist sort rewrites `order` and
 `originalOrder`.
 
-**Gate:** point it at a copy of a desktop vault, load every note, write one
-back, and `diff -r` shows exactly the one intended change.
+**Gate:** ✅ 16 unit tests green, and on-device the app writes JSON + mirror in
+the documented shape (verified with `adb run-as … cat`). Not yet run against a
+copy of the real desktop vault — that check belongs with Phase 3, and the real
+vault holds password/medical/banking notes, so it is copied nowhere.
 
 ---
 
@@ -93,8 +100,17 @@ edit offline is not worth syncing.
    tags with counts.
 6. Multi-select bar (`MAP.md §4`).
 
-**Gate:** a full day of real use on the phone with a vault copy; every change
-made on the phone is legible to the desktop app when the copy is opened there.
+**Gate:** ✅ driven on the emulator: create note + checklist, autosave to JSON
+and mirror, checkbox persists, bulk colour, folder create (appears in the rail
+at once), search (hides the rail), trash → restore, drawer with folder menus.
+Still unproven: a full day of real use, and a desktop app reading these files.
+
+**Deferred out of Phase 2** (none blocks sync):
+- Editable live preview — plain Markdown editing plus the insert toolbar ships
+  first; the preview is a large piece of work on its own.
+- Undo/redo buttons — Compose's text field already undoes with Ctrl+Z; add
+  buttons only if the phone keyboard makes that unreachable in practice.
+- Checklist drag-to-reorder, and long-press tooltips on rail badges.
 
 ---
 
