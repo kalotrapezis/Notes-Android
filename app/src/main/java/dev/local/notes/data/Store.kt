@@ -16,6 +16,12 @@ import java.util.UUID
  */
 class Store(val root: File, val deviceId: String) {
 
+    /**
+     * Whether to also write `notes-md/`. Off saves half the writes; the JSON
+     * master is unaffected either way, so sync never depends on it.
+     */
+    var mirrorEnabled: Boolean = true
+
     val notesDir = File(root, "notes")
     val mirrorDir = File(root, "notes-md")
     private val json = Json { prettyPrint = true }
@@ -59,9 +65,11 @@ class Store(val root: File, val deviceId: String) {
         target.parentFile?.mkdirs()
         writeAtomic(target, json.encodeToString(JsonObject.serializer(), note.toJson()))
 
-        val mirror = File(dirFor(mirrorDir, note.folderName), note.markdownFilename())
-        mirror.parentFile?.mkdirs()
-        writeAtomic(mirror, note.toMarkdown())
+        if (mirrorEnabled) {
+            val mirror = File(dirFor(mirrorDir, note.folderName), note.markdownFilename())
+            mirror.parentFile?.mkdirs()
+            writeAtomic(mirror, note.toMarkdown())
+        }
     }
 
     /** Hard delete plus a tombstone, so the other device cannot resurrect it. */
@@ -122,6 +130,9 @@ class Store(val root: File, val deviceId: String) {
     }
 
     // --- trash / tags ------------------------------------------------------
+
+    /** Bytes on disk, for the storage screen. */
+    fun vaultSize(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun emptyTrash() = loadAll().filter { it.isTrashed }.forEach { delete(it) }
 

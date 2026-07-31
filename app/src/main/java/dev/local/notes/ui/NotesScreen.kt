@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Sell
@@ -65,6 +66,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -73,6 +75,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,9 +109,13 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun NotesScreen(vm: NotesViewModel, state: UiState) {
+    if (state.showSettings) {
+        SettingsScreen(vm, state)
+        return
+    }
     val open = state.openNote
     if (open != null) {
-        EditorScreen(vm, open, state.folders)
+        EditorScreen(vm, open, state.folders, state.tags.keys.toList())
         return
     }
 
@@ -112,14 +123,13 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     val scope = rememberCoroutineScope()
     var newFolder by remember { mutableStateOf(false) }
     var confirmEmpty by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     // Sync says what happened where the user is looking, not only inside the
     // settings dialog they have already closed.
     LaunchedEffect(state.syncMessage) {
         val message = state.syncMessage
-        if (message != null && !settings) {
+        if (message != null) {
             snackbar.showSnackbar(message)
             vm.clearSyncMessage()
         }
@@ -133,25 +143,19 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                     vm.setFilter(it)
                     scope.launch { drawer.close() }
                 }, onDeleteFolder = vm::deleteFolder, onDeleteTag = vm::deleteTag,
-                    onSettings = { settings = true; scope.launch { drawer.close() } },
-                    onNewFolder = { newFolder = true; scope.launch { drawer.close() } })
+                    onSettings = { vm.showSettings(true); scope.launch { drawer.close() } })
             }
         },
     ) {
         Scaffold(
-            floatingActionButton = { if (!state.selecting) NewNoteFab(vm) },
+            floatingActionButton = { if (!state.selecting) NewNoteFab(vm) { newFolder = true } },
             snackbarHost = { SnackbarHost(snackbar) },
         ) { pad ->
             Row(Modifier.padding(pad).statusBarsPadding().fillMaxSize()) {
                 // The rail is a lie next to global search results, and it is in
                 // the way during multi-select — hidden in both (MAP.md §8).
                 if (!state.selecting && state.query.isBlank()) {
-                    Rail(
-                        state,
-                        onPick = vm::setFilter,
-                        onMenu = { scope.launch { drawer.open() } },
-                        onNewFolder = { newFolder = true },
-                    )
+                    Rail(state, onPick = vm::setFilter, onMenu = { scope.launch { drawer.open() } })
                 }
                 Column(Modifier.fillMaxSize()) {
                     if (state.selecting) BulkBar(vm, state) else {
@@ -159,9 +163,7 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                         SortRow(
                             state,
                             vm::setSort,
-                            onNewFolder = { newFolder = true },
                             onEmptyTrash = { confirmEmpty = true },
-                            onSync = vm::syncNow,
                         )
                     }
                     RefreshableGrid(vm, state)
@@ -169,15 +171,6 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
             }
         }
     }
-
-    if (settings) ServerDialog(
-        initial = state.server,
-        busy = state.syncing,
-        message = state.syncMessage,
-        onDismiss = { settings = false; vm.clearSyncMessage() },
-        onTest = vm::testServer,
-        onSave = { vm.saveServer(it); vm.syncNow() },
-    )
 
     if (confirmEmpty) AlertDialog(
         onDismissRequest = { confirmEmpty = false },
@@ -195,18 +188,56 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     }
 }
 
+/**
+ * The New button, opening into a small stack of pills above itself rather than
+ * a dropdown — each action is its own target, sized for a thumb.
+ *
+ * The pills are translucent (a flat blur of what is behind them is not in the
+ * toolkit without another dependency), kept high enough in alpha that the
+ * labels stay legible over a coloured note card.
+ */
 @Composable
-private fun NewNoteFab(vm: NotesViewModel) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
+private fun NewNoteFab(vm: NotesViewModel, onNewFolder: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+
+    Column(horizontalAlignment = Alignment.End) {
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(horizontalAlignment = Alignment.End) {
+                ActionPill(Icons.Default.Description, "Note") { open = false; vm.create(NoteType.TEXT) }
+                ActionPill(Icons.Default.CheckBox, "Checklist") { open = false; vm.create(NoteType.CHECKLIST) }
+                ActionPill(Icons.Default.CreateNewFolder, "New folder") { open = false; onNewFolder() }
+            }
+        }
         ExtendedFloatingActionButton(
-            onClick = { menu = true },
-            icon = { Icon(Icons.Default.Add, null) },
+            onClick = { open = !open },
+            icon = { Icon(if (open) Icons.Default.Close else Icons.Default.Add, null) },
             text = { Text("New") },
         )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Note") }, onClick = { menu = false; vm.create(NoteType.TEXT) })
-            DropdownMenuItem(text = { Text("Checklist") }, onClick = { menu = false; vm.create(NoteType.CHECKLIST) })
+    }
+}
+
+@Composable
+private fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh.copy(alpha = 0.88f),
+        contentColor = colors.onSurface,
+        shadowElevation = 6.dp,
+        modifier = Modifier.padding(bottom = 12.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(label)
         }
     }
 }
@@ -223,12 +254,7 @@ private val FIXED = listOf(
 )
 
 @Composable
-private fun Rail(
-    state: UiState,
-    onPick: (Filter) -> Unit,
-    onMenu: () -> Unit,
-    onNewFolder: () -> Unit,
-) {
+private fun Rail(state: UiState, onPick: (Filter) -> Unit, onMenu: () -> Unit) {
     Column(
         Modifier
             .width(56.dp)
@@ -238,7 +264,6 @@ private fun Rail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open drawer") }
-        IconButton(onClick = onNewFolder) { Icon(Icons.Default.CreateNewFolder, "New folder") }
         FIXED.forEach { (name, filter, icon) ->
             RailBadge(name, state.filter == filter, icon = icon) { onPick(filter) }
         }
@@ -307,17 +332,20 @@ private fun SidebarList(
     onDeleteFolder: (String) -> Unit,
     onDeleteTag: (String) -> Unit,
     onSettings: () -> Unit,
-    onNewFolder: () -> Unit,
 ) {
     LazyColumn(Modifier.padding(8.dp)) {
         item {
-            NavigationDrawerItem(
-                icon = { Icon(Icons.Default.CreateNewFolder, null) },
-                label = { Text("New folder…") },
-                selected = false,
-                onClick = onNewFolder,
-            )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Notes",
+                    style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                )
+            }
+            HorizontalDivider(Modifier.padding(bottom = 8.dp))
         }
         items(FIXED) { (name, filter, icon) ->
             NavigationDrawerItem(
@@ -329,19 +357,19 @@ private fun SidebarList(
         }
         if (state.folders.isNotEmpty()) item { SectionLabel("Folders") }
         items(state.folders) { f ->
-            DrawerRow(glyphFor(f), f, null, state.filter == Filter.Folder(f), Icons.Default.Folder,
+            DrawerRow(f, null, state.filter == Filter.Folder(f), Icons.Default.Folder,
                 onClick = { onPick(Filter.Folder(f)) }, onDelete = { onDeleteFolder(f) })
         }
         if (state.tags.isNotEmpty()) item { SectionLabel("Tags") }
         items(state.tags.entries.toList()) { (t, count) ->
-            DrawerRow(glyphFor(t), t, count, state.filter == Filter.Tag(t), Icons.Default.Sell,
+            DrawerRow(t, count, state.filter == Filter.Tag(t), Icons.Default.Sell,
                 onClick = { onPick(Filter.Tag(t)) }, onDelete = { onDeleteTag(t) })
         }
         item {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             NavigationDrawerItem(
                 icon = { Icon(Icons.Default.Settings, null) },
-                label = { Text("Server & sync") },
+                label = { Text("Settings") },
                 selected = false,
                 onClick = onSettings,
             )
@@ -359,7 +387,6 @@ private fun SectionLabel(text: String) =
 
 @Composable
 private fun DrawerRow(
-    glyph: String,
     name: String,
     count: Int?,
     selected: Boolean,
@@ -370,13 +397,7 @@ private fun DrawerRow(
     var menu by remember { mutableStateOf(false) }
     Box {
         NavigationDrawerItem(
-            icon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(kind, null, Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(glyph)
-                }
-            },
+            icon = { Icon(kind, null, Modifier.size(18.dp)) },
             label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             badge = { Row { count?.let { Text("$it") }; IconButton({ menu = true }) { Text("⋮") } } },
             selected = selected,
@@ -410,9 +431,7 @@ private fun SearchPill(query: String, onQuery: (String) -> Unit) {
 private fun SortRow(
     state: UiState,
     onSort: (SortField, Boolean) -> Unit,
-    onNewFolder: () -> Unit,
     onEmptyTrash: () -> Unit,
-    onSync: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -441,14 +460,7 @@ private fun SortRow(
             }
         }
         Spacer(Modifier.weight(1f))
-        if (state.server.configured) {
-            IconButton(onSync, enabled = !state.syncing) { Icon(Icons.Default.Sync, "Sync now") }
-        }
-        if (state.filter == Filter.Trash) {
-            TextButton(onEmptyTrash) { Text("Empty trash") }
-        } else {
-            IconButton(onNewFolder) { Icon(Icons.Default.CreateNewFolder, "New folder") }
-        }
+        if (state.filter == Filter.Trash) TextButton(onEmptyTrash) { Text("Empty trash") }
     }
 }
 
@@ -618,52 +630,5 @@ fun TextPrompt(title: String, label: String, onDismiss: () -> Unit, onConfirm: (
         text = { OutlinedTextField(text, { text = it }, label = { Text(label) }, singleLine = true) },
         confirmButton = { TextButton({ if (text.isNotBlank()) onConfirm(text) }) { Text("OK") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
-}
-
-
-/** Server & sync settings — the desktop app's Settings → Server details. */
-@Composable
-private fun ServerDialog(
-    initial: dev.local.notes.data.ServerConfig,
-    busy: Boolean,
-    message: String?,
-    onDismiss: () -> Unit,
-    onTest: (dev.local.notes.data.ServerConfig) -> Unit,
-    onSave: (dev.local.notes.data.ServerConfig) -> Unit,
-) {
-    var url by remember { mutableStateOf(initial.url) }
-    var user by remember { mutableStateOf(initial.user) }
-    var pass by remember { mutableStateOf(initial.password) }
-    val config = dev.local.notes.data.ServerConfig(url.trim(), user.trim(), pass)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Server & sync") },
-        text = {
-            Column {
-                Text(
-                    "The desktop app is the server: copy the address, user and " +
-                        "password from its Settings → Server.",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(url, { url = it }, label = { Text("Address") },
-                    placeholder = { Text("http://192.168.1.20:8080") }, singleLine = true)
-                OutlinedTextField(user, { user = it }, label = { Text("User") }, singleLine = true)
-                OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true)
-                if (busy || message != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (busy) "Working…" else message!!)
-                }
-            }
-        },
-        confirmButton = { TextButton({ onSave(config); onDismiss() }) { Text("Save & sync") } },
-        dismissButton = {
-            Row {
-                TextButton({ onTest(config) }, enabled = !busy) { Text("Test") }
-                TextButton(onDismiss) { Text("Close") }
-            }
-        },
     )
 }

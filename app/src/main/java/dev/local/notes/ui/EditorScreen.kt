@@ -3,6 +3,9 @@ package dev.local.notes.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +46,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -79,7 +85,7 @@ private val SORT_OPTIONS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>) {
+fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags: List<String>) {
     var title by remember(note.id) { mutableStateOf(note.title) }
     var body by remember(note.id) { mutableStateOf(TextFieldValue(note.content)) }
     var saved by remember(note.id) { mutableStateOf(true) }
@@ -125,11 +131,6 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>) {
                             IconButton({ overflow = true }) { Icon(Icons.Default.MoreVert, "More") }
                             DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                                 DropdownMenuItem(
-                                    leadingIcon = { Icon(Icons.Default.Palette, null) },
-                                    text = { Text("Colour") },
-                                    onClick = { overflow = false; colors = true },
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Move to folder") },
                                     onClick = { overflow = false; moving = true },
                                 )
@@ -152,11 +153,13 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>) {
             )
         },
     ) { pad ->
+        // Title on top, then the note; tags and the format bar sit at the
+        // bottom, right above the keyboard, where the thumb already is.
         Column(
             Modifier
                 .padding(pad)
                 .fillMaxSize()
-                .noteTint(note.color)
+                .imePadding()
         ) {
             TextField(
                 value = title,
@@ -168,19 +171,29 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>) {
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            Box(Modifier.weight(1f)) {
+                if (note.noteType == NoteType.CHECKLIST) {
+                    ChecklistEditor(vm, note)
+                } else {
+                    TextField(
+                        value = body,
+                        onValueChange = { body = it },
+                        placeholder = { Text("Write in Markdown — # heading, **bold**, - list") },
+                        colors = transparentFieldColors(),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
             TagRow(note, onRemove = { vm.removeTag(note, it) }, onAdd = { tagging = true })
 
-            if (note.noteType == NoteType.CHECKLIST) {
-                ChecklistEditor(vm, note)
-            } else {
-                FormatToolbar { wrap, prefix -> body = applyFormat(body, wrap, prefix) }
-                TextField(
-                    value = body,
-                    onValueChange = { body = it },
-                    placeholder = { Text("Write in Markdown — # heading, **bold**, - list") },
-                    colors = transparentFieldColors(),
-                    modifier = Modifier.fillMaxSize(),
-                )
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
+                Row(verticalAlignment = Alignment.Top) {
+                    ColourDot(note.color) { colors = true }
+                    if (note.noteType != NoteType.CHECKLIST) {
+                        FormatToolbar { wrap, prefix -> body = applyFormat(body, wrap, prefix) }
+                    }
+                }
             }
         }
     }
@@ -198,8 +211,68 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>) {
             }
         }
     }
-    if (tagging) TextPrompt("Add tag", "Tag", onDismiss = { tagging = false }) {
-        vm.addTag(note, it); tagging = false
+    if (tagging) TagPicker(
+        existing = allTags.filterNot { it in note.labels.orEmpty() },
+        onDismiss = { tagging = false },
+    ) { vm.addTag(note, it); tagging = false }
+}
+
+/**
+ * Pick a tag already in the vault, or type a new one. Retyping "Μεταπτυχιακό"
+ * by hand is how a vault ends up with three spellings of the same tag.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagPicker(existing: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var fresh by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add tag") },
+        text = {
+            Column {
+                if (existing.isEmpty()) {
+                    Text("No tags yet — type the first one.")
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        existing.forEach { tag ->
+                            AssistChip(onClick = { onPick(tag) }, label = { Text(tag) })
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = fresh,
+                    onValueChange = { fresh = it },
+                    label = { Text("New tag") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton({ if (fresh.isNotBlank()) onPick(fresh.trim()) }, enabled = fresh.isNotBlank()) {
+                Text("Add")
+            }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The note's colour, as a tappable dot — the only place colour appears in the editor. */
+@Composable
+private fun ColourDot(hex: String?, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val fill = hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+    Box(
+        Modifier
+            .padding(start = 12.dp, top = 10.dp, end = 4.dp)
+            .size(28.dp)
+            .background(fill ?: Color.Transparent, CircleShape)
+            .border(1.dp, if (fill == null) scheme.outline else scheme.outlineVariant, CircleShape)
+            .clickable(onClickLabel = "Colour", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (fill == null) Icon(Icons.Default.Palette, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
     }
 }
 

@@ -223,6 +223,10 @@ The desktop runs the server; this app is the client.
   in the vault root) and skips downloading anything unchanged. Without it a
   74-note vault re-downloaded itself on every launch — minutes instead of
   seconds.
+- **Saved servers** are pills under the server fields (home, work, the cafe).
+  If the current one cannot be reached, sync tries the others and switches to
+  whichever answers — matching on Wi-Fi name would cost a location permission
+  for the same result.
 - The address is taken as typed: a bare `192.168.1.14` becomes
   `http://192.168.1.14/`, and a missing port is named as such rather than
   timing out silently on :80.
@@ -285,6 +289,14 @@ Default name `notes-backup-YYYY-MM-DD.zip`. Read-only over the vault.
 - Material 3 + dynamic colour, light/dark following the system.
 - **Pull down to sync**, with a written-by-hand loading animation (a pen
   scribbling on a sheet) and a snackbar carrying the result or the real error.
+- **New** opens into pill buttons above itself (note · checklist · new folder);
+  that menu is the only place new-folder lives.
+- The editor is never tinted with the note's colour — theme text over a Keep
+  pastel is unreadable. Colour shows on list cards, and as one dot in the
+  editor's bottom bar.
+- Editor order, top to bottom: title · body · tags · format bar · keyboard.
+- Adding a tag offers the vault's existing tags first, then a field for a new
+  one, so a tag does not end up with three spellings.
 - The four fixed views use drawn icons, not emoji — emoji render at the mercy
   of the system font and never looked like one set.
 

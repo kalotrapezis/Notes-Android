@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -17,9 +19,25 @@ android {
         versionName = "0.0.1"
     }
 
+    // Release signing. key.properties and the keystore are gitignored; without
+    // them a release build still compiles, it just comes out unsigned.
+    val keyProps = Properties()
+    rootProject.file("key.properties").takeIf { it.exists() }
+        ?.inputStream()?.use { keyProps.load(it) }
+
+    signingConfigs {
+        if (keyProps.isNotEmpty()) create("release") {
+            storeFile = rootProject.file(keyProps.getProperty("storeFile"))
+            storePassword = keyProps.getProperty("storePassword")
+            keyAlias = keyProps.getProperty("keyAlias")
+            keyPassword = keyProps.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     compileOptions {

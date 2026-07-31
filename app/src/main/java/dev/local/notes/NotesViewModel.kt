@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.local.notes.data.Note
 import dev.local.notes.data.NoteType
 import dev.local.notes.data.ServerConfig
+import kotlinx.serialization.json.Json
 import dev.local.notes.data.Store
 import dev.local.notes.data.WebDavSync
 import dev.local.notes.data.matches
@@ -43,6 +44,33 @@ val PALETTE: List<Pair<String, String?>> = listOf(
     "Gray" to "#E8EAED",
 )
 
+/**
+ * The desktop app's Storage page, minus what a phone cannot have (it has no
+ * user-chosen notes directory, no OS autostart, no bind address).
+ */
+data class AppSettings(
+    val defaultView: String = "Home",
+    val markdownMirror: Boolean = true,
+    val retentionDays: Int = 0,
+    val syncOnOpen: Boolean = true,
+)
+
+/**
+ * A saved server address, one per place the phone is used — home, work, the
+ * cafe. The desktop keeps the same list and switches on the active network;
+ * here they are pills you tap, since matching the Wi-Fi by name would cost a
+ * location permission for a two-tap convenience.
+ */
+@kotlinx.serialization.Serializable
+data class ServerProfile(val name: String, val url: String, val user: String, val password: String) {
+    fun toConfig() = ServerConfig(url, user, password)
+}
+
+/** Trash retention choices, same four as the desktop's dropdown. */
+val RETENTION_OPTIONS = listOf("Never" to 0, "After 7 days" to 7, "After 30 days" to 30, "After 90 days" to 90)
+
+val DEFAULT_VIEWS = listOf("Home", "Pinned", "Archived")
+
 data class UiState(
     val notes: List<Note> = emptyList(),
     val folders: List<String> = emptyList(),
@@ -56,6 +84,13 @@ data class UiState(
     val server: ServerConfig = ServerConfig("", "", ""),
     val syncing: Boolean = false,
     val syncMessage: String? = null,
+    val settings: AppSettings = AppSettings(),
+    val lastSync: Long = 0,
+    val showSettings: Boolean = false,
+    val profiles: List<ServerProfile> = emptyList(),
+    val vaultPath: String = "",
+    val vaultBytes: Long = 0,
+    val deviceId: String = "",
 ) {
     val selecting get() = selected.isNotEmpty()
     val openNote get() = notes.firstOrNull { it.id == openNoteId }
@@ -76,17 +111,82 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.getString("serverUser", "")!!,
                 prefs.getString("serverPass", "")!!,
             ),
+            settings = AppSettings(
+                defaultView = prefs.getString("defaultView", "Home")!!,
+                markdownMirror = prefs.getBoolean("markdownMirror", true),
+                retentionDays = prefs.getInt("retentionDays", 0),
+                syncOnOpen = prefs.getBoolean("syncOnOpen", true),
+            ),
+            lastSync = prefs.getLong("lastSync", 0),
+            profiles = loadProfiles(prefs),
+            vaultPath = File(app.filesDir, "vault").absolutePath,
+            deviceId = Store.deviceId(app.filesDir),
         )
     )
     val state = _state.asStateFlow()
 
     init {
+        val settings = _state.value.settings
+        store.mirrorEnabled = settings.markdownMirror
+        _state.update {
+            it.copy(
+                filter = when (settings.defaultView) {
+                    "Pinned" -> Filter.Pinned
+                    "Archived" -> Filter.Archived
+                    else -> Filter.Home
+                }
+            )
+        }
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.sweepTrash(prefs.getInt("retentionDays", 0)) }
+            withContext(Dispatchers.IO) { store.sweepTrash(settings.retentionDays) }
             reload()
             // Sync on open: the desktop is the server, so whatever it has been
             // doing since the phone was last online lands before the first tap.
-            if (_state.value.server.configured) syncNow()
+            if (settings.syncOnOpen && _state.value.server.configured) syncNow()
+        }
+    }
+
+    fun updateSettings(settings: AppSettings) {
+        prefs.edit()
+            .putString("defaultView", settings.defaultView)
+            .putBoolean("markdownMirror", settings.markdownMirror)
+            .putInt("retentionDays", settings.retentionDays)
+            .putBoolean("syncOnOpen", settings.syncOnOpen)
+            .apply()
+        store.mirrorEnabled = settings.markdownMirror
+        _state.update { it.copy(settings = settings) }
+    }
+
+    /** Saves the fields as typed under [name], replacing a pill of the same name. */
+    fun saveProfile(name: String, config: ServerConfig) {
+        val profile = ServerProfile(name.trim(), config.url, config.user, config.password)
+        if (profile.name.isEmpty()) return
+        val next = _state.value.profiles.filterNot { it.name == profile.name } + profile
+        persistProfiles(next.sortedBy { it.name.lowercase() })
+        saveServer(config)
+    }
+
+    fun applyProfile(profile: ServerProfile) {
+        saveServer(profile.toConfig())
+        syncNow()
+    }
+
+    fun deleteProfile(profile: ServerProfile) =
+        persistProfiles(_state.value.profiles.filterNot { it.name == profile.name })
+
+    private fun persistProfiles(profiles: List<ServerProfile>) {
+        prefs.edit().putString(
+            "profiles",
+            Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ServerProfile.serializer()), profiles),
+        ).apply()
+        _state.update { it.copy(profiles = profiles) }
+    }
+
+    fun showSettings(show: Boolean) {
+        _state.update { it.copy(showSettings = show) }
+        if (show) viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { store.vaultSize() }
+            _state.update { it.copy(vaultBytes = bytes) }
         }
     }
 
@@ -180,9 +280,33 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         if (!config.configured || _state.value.syncing) return
         viewModelScope.launch {
             _state.update { it.copy(syncing = true, syncMessage = null) }
-            val result = withContext(Dispatchers.IO) { WebDavSync(store, config).run() }
+            var used = config
+            var result = withContext(Dispatchers.IO) { WebDavSync(store, config).run() }
+            // Unreachable? Try the other saved servers before giving up. Reading
+            // the Wi-Fi name to pick one would cost a location permission, and
+            // "whichever answers" is the same answer for less.
+            if (result.error != null) {
+                for (profile in _state.value.profiles) {
+                    if (profile.url == config.url && profile.user == config.user) continue
+                    val attempt = withContext(Dispatchers.IO) { WebDavSync(store, profile.toConfig()).run() }
+                    if (attempt.error == null) {
+                        used = profile.toConfig()
+                        saveServer(used)
+                        result = attempt.copy(switchedTo = profile.name)
+                        break
+                    }
+                }
+            }
             reload()
-            _state.update { it.copy(syncing = false, syncMessage = result.summary()) }
+            val now = System.currentTimeMillis()
+            if (result.error == null) prefs.edit().putLong("lastSync", now).apply()
+            _state.update {
+                it.copy(
+                    syncing = false,
+                    syncMessage = result.summary(),
+                    lastSync = if (result.error == null) now else it.lastSync,
+                )
+            }
         }
     }
 
@@ -286,3 +410,10 @@ fun colorRank(hex: String?): Int {
     val i = PALETTE.indexOfFirst { it.second?.equals(hex, ignoreCase = true) == true }
     return if (i < 0) PALETTE.size else i
 }
+
+private fun loadProfiles(prefs: android.content.SharedPreferences): List<ServerProfile> = runCatching {
+    Json.decodeFromString(
+        kotlinx.serialization.builtins.ListSerializer(ServerProfile.serializer()),
+        prefs.getString("profiles", "[]")!!,
+    )
+}.getOrDefault(emptyList())

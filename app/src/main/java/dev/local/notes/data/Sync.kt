@@ -53,9 +53,12 @@ data class SyncResult(
     val pushed: Int = 0,
     val deleted: Int = 0,
     val error: String? = null,
+    /** Set when the sync fell back to another saved server. */
+    val switchedTo: String? = null,
 ) {
     fun summary() = when {
         error != null -> error
+        switchedTo != null -> "Switched to \"$switchedTo\" — $pulled in, $pushed out"
         pulled + pushed + deleted == 0 -> "Everything synced"
         else -> "Synced — $pulled in, $pushed out, $deleted removed"
     }

@@ -27,3 +27,7 @@ key.properties
 /build
 /app/build
 /.kotlin
+
+# release signing — never commit
+notes-release.jks
+key.properties
