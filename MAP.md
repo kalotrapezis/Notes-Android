@@ -232,6 +232,10 @@ The desktop runs the server; this app is the client.
 - Sync fails fast: 4 s to connect, and if the phone has no network at all it
   says so without dialling. Offline, the pen used to spin for minutes — once
   per saved server.
+- An unreachable server is given **2 seconds** to connect, with OkHttp's
+  per-route retries off — a desktop on the same Wi-Fi answers in milliseconds,
+  and everything longer is just the loading animation overstaying. Each further
+  saved server costs another 2 s before sync gives up.
 - The address is taken as typed: a bare `192.168.1.14` becomes
   `http://192.168.1.14/`, and a missing port is named as such rather than
   timing out silently on :80.

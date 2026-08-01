@@ -76,9 +76,15 @@ data class SyncResult(
 class WebDavSync(private val store: Store, private val config: ServerConfig) {
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
+        // A desktop on the same Wi-Fi answers in milliseconds. Anything that
+        // has not connected in two seconds is not there, and waiting longer
+        // just holds the pen animation on screen.
+        .connectTimeout(2, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
+        // Off: otherwise a dead address is tried once per route (IPv6 then
+        // IPv4, and again per DNS answer), multiplying that wait.
+        .retryOnConnectionFailure(false)
         .build()
 
     private val auth = Credentials.basic(config.user, config.password)
