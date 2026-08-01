@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -268,6 +269,7 @@ private fun NotesPane(
             }
             Column(Modifier.fillMaxSize()) {
                 if (state.selecting) BulkBar(vm, state) else {
+                    AppHeader()
                     SearchPill(state.query, vm::setQuery)
                     SortRow(state, vm::setSort, onEmptyTrash = onEmptyTrash)
                 }
@@ -459,7 +461,8 @@ private fun SidebarList(
         }
         if (state.folders.isNotEmpty()) item { SectionLabel("Folders") }
         items(state.folders) { f ->
-            DrawerRow(f, null, state.filter == Filter.Folder(f), Icons.Default.Folder,
+            val count = state.notes.count { it.folderName == f && !it.isTrashed }
+            DrawerRow(f, count, state.filter == Filter.Folder(f), Icons.Default.Folder,
                 onClick = { onPick(Filter.Folder(f)) }, onDelete = { onDeleteFolder(f) })
         }
         if (state.tags.isNotEmpty()) item { SectionLabel("Tags") }
@@ -566,7 +569,39 @@ private fun SortRow(
     }
 }
 
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+        style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 private fun SortField.label() = name.lowercase().replaceFirstChar { it.uppercase() }
+
+/** The strip above the search bar was blank; it now says what this build is. */
+@Composable
+private fun AppHeader() {
+    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Notes",
+            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            color = colors.primary,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            "v${dev.local.notes.BuildConfig.VERSION_NAME} (${dev.local.notes.BuildConfig.VERSION_CODE})",
+            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+        )
+    }
+}
 
 // --- the grid --------------------------------------------------------------
 
@@ -603,13 +638,33 @@ private fun NoteGrid(vm: NotesViewModel, state: UiState, highlightId: String?) {
         }
         return
     }
+    // Home reads better in two blocks; every other view is already one subject,
+    // and trash ignores pinning entirely.
+    val sectioned = state.filter == Filter.Home && state.query.isBlank() &&
+        notes.any { it.isPinned } && notes.any { !it.isPinned }
+    val pinned = if (sectioned) notes.filter { it.isPinned } else emptyList()
+    val rest = if (sectioned) notes.filterNot { it.isPinned } else notes
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(180.dp),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(notes, key = { it.id }) { note ->
+        if (sectioned) {
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Pinned") }
+            items(pinned, key = { it.id }) { note ->
+                NoteCard(
+                    note = note,
+                    inTrash = note.isTrashed,
+                    selected = note.id in state.selected || note.id == highlightId,
+                    onClick = { if (state.selecting) vm.toggleSelected(note.id) else vm.open(note.id) },
+                    onLongClick = { vm.toggleSelected(note.id) },
+                )
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Others") }
+        }
+        items(rest, key = { it.id }) { note ->
             NoteCard(
                 note = note,
                 inTrash = note.isTrashed,

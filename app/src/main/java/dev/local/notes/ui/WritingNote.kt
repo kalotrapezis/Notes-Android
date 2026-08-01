@@ -44,13 +44,16 @@ fun WritingNote(
     )
 
     Canvas(modifier.size(size)) {
-        val w = this.size.width
+        // The pen sweeps and leans, so the drawing needs slack on both sides;
+        // without it the art crowds one edge and reads as badly centred.
+        val inset = this.size.width * 0.1f
+        val w = this.size.width - inset * 2
         val h = this.size.height
         val stroke = w * 0.05f
         val paper = Size(w * 0.62f, h * 0.78f)
         // The pen leans out to the right of the sheet, so the sheet sits left
         // of centre by that overhang — otherwise the whole drawing reads offset.
-        val left = w * 0.07f
+        val left = inset + w * 0.05f
         val top = h * 0.13f
 
         // The sheet: filled, or at small sizes the outline alone reads as a box.

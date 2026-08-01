@@ -307,6 +307,12 @@ Default name `notes-backup-YYYY-MM-DD.zip`. Read-only over the vault.
 - On a coloured list card the pin, trash and checklist icons take the same
   black/white contrast decision as the title text.
 - Multi-select shows just the count; the label crowded out the actions.
+- **Home splits into Pinned and Others** when it holds both; every other view is
+  one subject already, and trash ignores pinning.
+- The list header carries the app name and the running version/build number.
+- Folder rows show their note count, like tags.
+- Wide screens: **split view** — list on the left, editor on the right, the open
+  note outlined in the list. Below that width the editor still takes the screen.
 
 ### Wide screens
 
