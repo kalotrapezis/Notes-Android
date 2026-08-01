@@ -9,6 +9,17 @@ scratch — not a fork. The format itself originates with
 whose JSON field names and Markdown mirror this app reproduces so the same
 files stay readable by every app that speaks it.
 
+## Showcase
+
+Screenshots are from a demo vault, not anyone's real notes.
+
+| | |
+|---|---|
+| <img src="docs/screenshots/01-home.png" alt="Home: coloured note cards beside an icon rail of folders and tags" width="420"> | <img src="docs/screenshots/02-sidebar.png" alt="The sidebar open, showing folders and tags with counts" width="420"> |
+| <img src="docs/screenshots/03-editor.png" alt="The editor with a Markdown format bar above the keyboard" width="420"> | <img src="docs/screenshots/04-read-view.png" alt="Read view: the same note with its Markdown rendered" width="420"> |
+
+<img src="docs/screenshots/05-tablet.png" alt="On a tablet the sidebar can be pinned open beside the notes" width="860">
+
 - [MAP.md](MAP.md) — the spec: file formats and how every feature behaves.
 - [PLAN.md](PLAN.md) — build order and the gate for each phase.
 

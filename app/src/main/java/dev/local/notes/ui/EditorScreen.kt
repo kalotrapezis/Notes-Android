@@ -212,7 +212,9 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
             TagRow(note, onRemove = { vm.removeTag(note, it) }, onAdd = { tagging = true })
 
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
-                Row(verticalAlignment = Alignment.Top) {
+                // fillMaxWidth: in read view the format buttons are gone, and
+                // without it the bar shrank to a stub around the colour dot.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     ColourDot(note.color) { colors = true }
                     if (note.noteType != NoteType.CHECKLIST && !reading) {
                         FormatToolbar { wrap, prefix -> body = applyFormat(body, wrap, prefix) }
