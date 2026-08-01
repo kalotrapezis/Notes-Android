@@ -117,10 +117,6 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
         return
     }
     val open = state.openNote
-    if (open != null) {
-        EditorScreen(vm, open, state.folders, state.tags.keys.toList())
-        return
-    }
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -143,6 +139,10 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     BoxWithConstraints {
         val fits = maxWidth >= 720.dp
         val pinned = fits && state.settings.sidebarPinned
+        // Split view once the list and the editor can both be useful side by
+        // side — measured after the sidebar takes its share, or a pinned
+        // sidebar would squeeze both panes into slivers.
+        val split = maxWidth - (if (pinned) 300.dp else 0.dp) >= 700.dp
         val sidebar: @Composable () -> Unit = {
             SidebarList(
                 state,
@@ -162,7 +162,10 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
             )
         }
 
-        if (pinned) {
+        if (!split && open != null) {
+            // Narrow: the editor is the screen, as on a phone.
+            EditorScreen(vm, open, state.folders, state.tags.keys.toList())
+        } else if (pinned) {
             // Part of the layout now: no scrim, nothing floating over the notes.
             Row(Modifier.fillMaxSize()) {
                 Surface(
@@ -172,15 +175,15 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
                     Column(Modifier.statusBarsPadding()) { sidebar() }
                 }
                 VerticalDivider()
-                NotesPane(vm, state, snackbar, onMenu = null, onNewFolder = { newFolder = true },
-                    onEmptyTrash = { confirmEmpty = true })
+                SplitContent(vm, state, snackbar, split, onMenu = null,
+                    onNewFolder = { newFolder = true }, onEmptyTrash = { confirmEmpty = true })
             }
         } else {
             ModalNavigationDrawer(
                 drawerState = drawer,
                 drawerContent = { ModalDrawerSheet { sidebar() } },
             ) {
-                NotesPane(vm, state, snackbar, onMenu = { scope.launch { drawer.open() } },
+                SplitContent(vm, state, snackbar, split, onMenu = { scope.launch { drawer.open() } },
                     onNewFolder = { newFolder = true }, onEmptyTrash = { confirmEmpty = true })
             }
         }
@@ -202,6 +205,45 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     }
 }
 
+/**
+ * The list, and beside it the editor when there is room. Without room the list
+ * is the whole pane and opening a note swaps the screen (handled by the caller).
+ */
+@Composable
+private fun SplitContent(
+    vm: NotesViewModel,
+    state: UiState,
+    snackbar: SnackbarHostState,
+    split: Boolean,
+    onMenu: (() -> Unit)?,
+    onNewFolder: () -> Unit,
+    onEmptyTrash: () -> Unit,
+) {
+    if (!split) {
+        NotesPane(vm, state, snackbar, onMenu, onNewFolder, onEmptyTrash, highlightId = null)
+        return
+    }
+    val open = state.openNote
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            NotesPane(vm, state, snackbar, onMenu, onNewFolder, onEmptyTrash, highlightId = open?.id)
+        }
+        VerticalDivider()
+        Box(Modifier.weight(1.4f)) {
+            if (open != null) {
+                EditorScreen(vm, open, state.folders, state.tags.keys.toList())
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Pick a note, or start a new one",
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Search, sort and the note grid — the same pane whether the sidebar is pinned. */
 @Composable
 private fun NotesPane(
@@ -211,6 +253,7 @@ private fun NotesPane(
     onMenu: (() -> Unit)?,
     onNewFolder: () -> Unit,
     onEmptyTrash: () -> Unit,
+    highlightId: String?,
 ) {
     Scaffold(
         floatingActionButton = { if (!state.selecting) NewNoteFab(vm, onNewFolder) },
@@ -228,7 +271,7 @@ private fun NotesPane(
                     SearchPill(state.query, vm::setQuery)
                     SortRow(state, vm::setSort, onEmptyTrash = onEmptyTrash)
                 }
-                RefreshableGrid(vm, state)
+                RefreshableGrid(vm, state, highlightId)
             }
         }
     }
@@ -530,7 +573,7 @@ private fun SortField.label() = name.lowercase().replaceFirstChar { it.uppercase
 /** Pull down to sync — the gesture everyone tries first. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RefreshableGrid(vm: NotesViewModel, state: UiState) {
+private fun RefreshableGrid(vm: NotesViewModel, state: UiState, highlightId: String?) {
     PullToRefreshBox(
         isRefreshing = state.syncing,
         onRefresh = vm::syncNow,
@@ -547,12 +590,12 @@ private fun RefreshableGrid(vm: NotesViewModel, state: UiState) {
             }
         },
     ) {
-        NoteGrid(vm, state)
+        NoteGrid(vm, state, highlightId)
     }
 }
 
 @Composable
-private fun NoteGrid(vm: NotesViewModel, state: UiState) {
+private fun NoteGrid(vm: NotesViewModel, state: UiState, highlightId: String?) {
     val notes = visible(state)
     if (notes.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -570,7 +613,9 @@ private fun NoteGrid(vm: NotesViewModel, state: UiState) {
             NoteCard(
                 note = note,
                 inTrash = note.isTrashed,
-                selected = note.id in state.selected,
+                // In split view the open note is marked too — otherwise nothing
+                // in the list says which one the editor is showing.
+                selected = note.id in state.selected || note.id == highlightId,
                 onClick = { if (state.selecting) vm.toggleSelected(note.id) else vm.open(note.id) },
                 onLongClick = { vm.toggleSelected(note.id) },
             )

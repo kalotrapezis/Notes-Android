@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.local.notes.data.Note
 import dev.local.notes.data.NoteType
 import dev.local.notes.data.ServerConfig
+import dev.local.notes.data.SyncResult
 import kotlinx.serialization.json.Json
 import dev.local.notes.data.Store
 import dev.local.notes.data.WebDavSync
@@ -186,6 +187,15 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(profiles = profiles) }
     }
 
+    /** Is there any usable network? Offline, trying every saved server is waste. */
+    private fun online(): Boolean {
+        val cm = getApplication<android.app.Application>()
+            .getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
     fun showSettings(show: Boolean) {
         _state.update { it.copy(showSettings = show) }
         if (show) viewModelScope.launch {
@@ -285,11 +295,15 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(syncing = true, syncMessage = null) }
             var used = config
-            var result = withContext(Dispatchers.IO) { WebDavSync(store, config).run() }
+            var result = if (!online()) {
+                SyncResult(error = "No network — the phone is offline.")
+            } else {
+                withContext(Dispatchers.IO) { WebDavSync(store, config).run() }
+            }
             // Unreachable? Try the other saved servers before giving up. Reading
             // the Wi-Fi name to pick one would cost a location permission, and
             // "whichever answers" is the same answer for less.
-            if (result.error != null) {
+            if (result.error != null && online()) {
                 for (profile in _state.value.profiles) {
                     if (profile.url == config.url && profile.user == config.user) continue
                     val attempt = withContext(Dispatchers.IO) { WebDavSync(store, profile.toConfig()).run() }

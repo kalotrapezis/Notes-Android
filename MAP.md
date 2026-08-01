@@ -229,6 +229,9 @@ The desktop runs the server; this app is the client.
   If the current one cannot be reached, sync tries the others and switches to
   whichever answers — matching on Wi-Fi name would cost a location permission
   for the same result.
+- Sync fails fast: 4 s to connect, and if the phone has no network at all it
+  says so without dialling. Offline, the pen used to spin for minutes — once
+  per saved server.
 - The address is taken as typed: a bare `192.168.1.14` becomes
   `http://192.168.1.14/`, and a missing port is named as such rather than
   timing out silently on :80.
@@ -312,6 +315,12 @@ the drawer header offers a **pin**. Unpinned it stays a normal modal drawer,
 scrim and all: the dimming is what says it is floating over the notes. Pinned,
 it becomes part of the layout — no scrim, the grid sits beside it, and the icon
 rail disappears rather than repeat the same list twice. The choice persists.
+
+Once the list and the editor can both be useful — 700 dp left after the sidebar
+takes its share — opening a note **splits the pane** instead of taking the
+screen: list on the left, editor on the right, the open note outlined in the
+list, and "Pick a note, or start a new one" when nothing is open. Narrower than
+that, the editor is still the whole screen, as on a phone.
 - Adding a tag offers the vault's existing tags first, then a field for a new
   one, so a tag does not end up with three spellings.
 - The four fixed views use drawn icons, not emoji — emoji render at the mercy

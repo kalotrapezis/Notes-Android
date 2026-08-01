@@ -47,9 +47,11 @@ fun WritingNote(
         val w = this.size.width
         val h = this.size.height
         val stroke = w * 0.05f
-        val paper = Size(w * 0.66f, h * 0.84f)
-        val left = w * 0.05f
-        val top = h * 0.08f
+        val paper = Size(w * 0.62f, h * 0.78f)
+        // The pen leans out to the right of the sheet, so the sheet sits left
+        // of centre by that overhang — otherwise the whole drawing reads offset.
+        val left = w * 0.07f
+        val top = h * 0.13f
 
         // The sheet: filled, or at small sizes the outline alone reads as a box.
         val corner = androidx.compose.ui.geometry.CornerRadius(w * 0.07f)
@@ -73,13 +75,13 @@ fun WritingNote(
         drawLine(color, Offset(lineLeft, penY), Offset(penX, penY), stroke, StrokeCap.Round)
 
         // The pen: barrel, then a nib narrowing onto the end of that line.
-        rotate(degrees = 32f, pivot = Offset(penX, penY)) {
+        rotate(degrees = 26f, pivot = Offset(penX, penY)) {
             val halfWidth = w * 0.055f
-            val nibTop = penY - h * 0.13f
+            val nibTop = penY - h * 0.12f
             drawRoundRect(
                 color = color,
-                topLeft = Offset(penX - halfWidth, penY - h * 0.46f),
-                size = Size(halfWidth * 2, h * 0.33f),
+                topLeft = Offset(penX - halfWidth, penY - h * 0.42f),
+                size = Size(halfWidth * 2, h * 0.30f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(halfWidth),
             )
             val nib = Path().apply {

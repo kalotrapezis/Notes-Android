@@ -76,8 +76,9 @@ data class SyncResult(
 class WebDavSync(private val store: Store, private val config: ServerConfig) {
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private val auth = Credentials.basic(config.user, config.password)
