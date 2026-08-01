@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * The format is the contract: these guard the two-app vault, so they are the
@@ -145,6 +146,22 @@ class VaultTest {
         s.moveNote(moved, null)
         assertEquals(emptyList<String>(), s.folders())
         assertEquals(1, s.loadAll().size)
+    }
+
+    @Test
+    fun `the same id in two folders collapses to the newest, not a crash`() {
+        val s = store()
+        s.createFolder("A")
+        s.createFolder("B")
+        // Written straight to disk: this is the state a sync race leaves behind,
+        // which save() alone would never produce.
+        File(s.notesDir, "A/dup.json").writeText("""{"id":"dup","title":"old","updatedAt":1}""")
+        File(s.notesDir, "B/dup.json").writeText("""{"id":"dup","title":"new","updatedAt":2}""")
+
+        val loaded = s.loadAll()
+        assertEquals(1, loaded.size)
+        assertEquals("new", loaded.single().title)
+        assertEquals("B", loaded.single().folderName)
     }
 
     @Test

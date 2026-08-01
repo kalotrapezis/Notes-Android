@@ -53,6 +53,8 @@ data class AppSettings(
     val markdownMirror: Boolean = true,
     val retentionDays: Int = 0,
     val syncOnOpen: Boolean = true,
+    /** Keep the sidebar open as part of the layout — only offered where it fits. */
+    val sidebarPinned: Boolean = false,
 )
 
 /**
@@ -116,6 +118,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
                 markdownMirror = prefs.getBoolean("markdownMirror", true),
                 retentionDays = prefs.getInt("retentionDays", 0),
                 syncOnOpen = prefs.getBoolean("syncOnOpen", true),
+                sidebarPinned = prefs.getBoolean("sidebarPinned", false),
             ),
             lastSync = prefs.getLong("lastSync", 0),
             profiles = loadProfiles(prefs),
@@ -152,6 +155,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("markdownMirror", settings.markdownMirror)
             .putInt("retentionDays", settings.retentionDays)
             .putBoolean("syncOnOpen", settings.syncOnOpen)
+            .putBoolean("sidebarPinned", settings.sidebarPinned)
             .apply()
         store.mirrorEnabled = settings.markdownMirror
         _state.update { it.copy(settings = settings) }

@@ -33,12 +33,21 @@ class Store(val root: File, val deviceId: String) {
 
     // --- reading -----------------------------------------------------------
 
-    /** Every note, one folder level deep. A bad file is skipped, not fatal. */
-    fun loadAll(): List<Note> = jsonFiles().mapNotNull { f ->
-        runCatching { Note.fromJson(Json.parseToJsonElement(f.readText()).jsonObject) }
-            .getOrNull()
-            ?.let { n -> if (n.folderName == folderOf(f)) n else n.copy(folderName = folderOf(f)) }
-    }
+    /**
+     * Every note, one folder level deep. A bad file is skipped, not fatal.
+     *
+     * Ids are deduplicated, newest write winning: the same id can legitimately
+     * land in two folders when both devices move a note at once, and a repeated
+     * id used to crash the list outright.
+     */
+    fun loadAll(): List<Note> = jsonFiles()
+        .mapNotNull { f ->
+            runCatching { Note.fromJson(Json.parseToJsonElement(f.readText()).jsonObject) }
+                .getOrNull()
+                ?.let { n -> if (n.folderName == folderOf(f)) n else n.copy(folderName = folderOf(f)) }
+        }
+        .groupBy { it.id }
+        .map { (_, copies) -> copies.maxBy { it.updatedAt } }
 
     fun folders(): List<String> =
         (notesDir.listFiles() ?: emptyArray()).filter { it.isDirectory }.map { it.name }.sorted()

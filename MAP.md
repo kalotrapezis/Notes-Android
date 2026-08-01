@@ -37,6 +37,8 @@ Rules that follow from this:
   Every write updates both; a read only ever trusts the JSON.
 - **Folders are one level deep.** A note's folder is a string field *and* its
   directory. They must stay in agreement.
+- A repeated note id (the same id in two folders, which a sync race can leave)
+  collapses to the newest copy on load. It used to crash the list outright.
 - Sync is **plain files over WebDAV, last-write-wins on `updatedAt`**. There
   is no custom protocol, no server-side merge, nothing to negotiate.
 
@@ -302,6 +304,14 @@ Default name `notes-backup-YYYY-MM-DD.zip`. Read-only over the vault.
 - On a coloured list card the pin, trash and checklist icons take the same
   black/white contrast decision as the title text.
 - Multi-select shows just the count; the label crowded out the actions.
+
+### Wide screens
+
+Where the window is at least 720 dp wide — a tablet, or a phone in landscape —
+the drawer header offers a **pin**. Unpinned it stays a normal modal drawer,
+scrim and all: the dimming is what says it is floating over the notes. Pinned,
+it becomes part of the layout — no scrim, the grid sits beside it, and the icon
+rail disappears rather than repeat the same list twice. The choice persists.
 - Adding a tag offers the vault's existing tags first, then a field for a new
   one, so a tag does not end up with three spellings.
 - The four fixed views use drawn icons, not emoji — emoji render at the mercy

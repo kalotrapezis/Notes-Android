@@ -6,6 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -135,39 +138,50 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            ModalDrawerSheet {
-                SidebarList(state, expanded = true, onPick = {
+    // Wide enough for the sidebar AND a column of cards? Only then is pinning
+    // offered — below that it would leave a sliver of notes beside it.
+    BoxWithConstraints {
+        val fits = maxWidth >= 720.dp
+        val pinned = fits && state.settings.sidebarPinned
+        val sidebar: @Composable () -> Unit = {
+            SidebarList(
+                state,
+                pinned = pinned,
+                canPin = fits,
+                onTogglePin = { vm.updateSettings(state.settings.copy(sidebarPinned = !pinned)) },
+                onPick = {
                     vm.setFilter(it)
-                    scope.launch { drawer.close() }
-                }, onDeleteFolder = vm::deleteFolder, onDeleteTag = vm::deleteTag,
-                    onSettings = { vm.showSettings(true); scope.launch { drawer.close() } })
+                    if (!pinned) scope.launch { drawer.close() }
+                },
+                onDeleteFolder = vm::deleteFolder,
+                onDeleteTag = vm::deleteTag,
+                onSettings = {
+                    vm.showSettings(true)
+                    if (!pinned) scope.launch { drawer.close() }
+                },
+            )
+        }
+
+        if (pinned) {
+            // Part of the layout now: no scrim, nothing floating over the notes.
+            Row(Modifier.fillMaxSize()) {
+                Surface(
+                    Modifier.width(300.dp).fillMaxHeight(),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.statusBarsPadding()) { sidebar() }
+                }
+                VerticalDivider()
+                NotesPane(vm, state, snackbar, onMenu = null, onNewFolder = { newFolder = true },
+                    onEmptyTrash = { confirmEmpty = true })
             }
-        },
-    ) {
-        Scaffold(
-            floatingActionButton = { if (!state.selecting) NewNoteFab(vm) { newFolder = true } },
-            snackbarHost = { SnackbarHost(snackbar) },
-        ) { pad ->
-            Row(Modifier.padding(pad).statusBarsPadding().fillMaxSize()) {
-                // The rail is a lie next to global search results, and it is in
-                // the way during multi-select — hidden in both (MAP.md §8).
-                if (!state.selecting && state.query.isBlank()) {
-                    Rail(state, onPick = vm::setFilter, onMenu = { scope.launch { drawer.open() } })
-                }
-                Column(Modifier.fillMaxSize()) {
-                    if (state.selecting) BulkBar(vm, state) else {
-                        SearchPill(state.query, vm::setQuery)
-                        SortRow(
-                            state,
-                            vm::setSort,
-                            onEmptyTrash = { confirmEmpty = true },
-                        )
-                    }
-                    RefreshableGrid(vm, state)
-                }
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawer,
+                drawerContent = { ModalDrawerSheet { sidebar() } },
+            ) {
+                NotesPane(vm, state, snackbar, onMenu = { scope.launch { drawer.open() } },
+                    onNewFolder = { newFolder = true }, onEmptyTrash = { confirmEmpty = true })
             }
         }
     }
@@ -185,6 +199,38 @@ fun NotesScreen(vm: NotesViewModel, state: UiState) {
     if (newFolder) TextPrompt("New folder", "Name", onDismiss = { newFolder = false }) {
         vm.createFolder(it)
         newFolder = false
+    }
+}
+
+/** Search, sort and the note grid — the same pane whether the sidebar is pinned. */
+@Composable
+private fun NotesPane(
+    vm: NotesViewModel,
+    state: UiState,
+    snackbar: SnackbarHostState,
+    onMenu: (() -> Unit)?,
+    onNewFolder: () -> Unit,
+    onEmptyTrash: () -> Unit,
+) {
+    Scaffold(
+        floatingActionButton = { if (!state.selecting) NewNoteFab(vm, onNewFolder) },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { pad ->
+        Row(Modifier.padding(pad).statusBarsPadding().fillMaxSize()) {
+            // The rail is a lie next to global search results, and it is in the
+            // way during multi-select — hidden in both (MAP.md §8). With the
+            // sidebar pinned it would be the same list twice.
+            if (onMenu != null && !state.selecting && state.query.isBlank()) {
+                Rail(state, onPick = vm::setFilter, onMenu = onMenu)
+            }
+            Column(Modifier.fillMaxSize()) {
+                if (state.selecting) BulkBar(vm, state) else {
+                    SearchPill(state.query, vm::setQuery)
+                    SortRow(state, vm::setSort, onEmptyTrash = onEmptyTrash)
+                }
+                RefreshableGrid(vm, state)
+            }
+        }
     }
 }
 
@@ -327,11 +373,13 @@ private fun RailBadge(
 @Composable
 private fun SidebarList(
     state: UiState,
-    expanded: Boolean,
     onPick: (Filter) -> Unit,
     onDeleteFolder: (String) -> Unit,
     onDeleteTag: (String) -> Unit,
     onSettings: () -> Unit,
+    pinned: Boolean = false,
+    canPin: Boolean = false,
+    onTogglePin: () -> Unit = {},
 ) {
     LazyColumn(Modifier.padding(8.dp)) {
         item {
@@ -341,9 +389,20 @@ private fun SidebarList(
             ) {
                 Text(
                     "Notes",
+                    Modifier.weight(1f),
                     style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
                 )
+                if (canPin) {
+                    IconButton(onTogglePin) {
+                        Icon(
+                            if (pinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                            if (pinned) "Unpin sidebar" else "Keep sidebar open",
+                            tint = if (pinned) androidx.compose.material3.MaterialTheme.colorScheme.primary
+                            else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             HorizontalDivider(Modifier.padding(bottom = 8.dp))
         }
