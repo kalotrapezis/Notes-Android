@@ -2,6 +2,9 @@ package dev.local.notes.ui
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -84,6 +87,82 @@ fun renderMarkdown(source: String, bodySize: TextUnit = 16.sp): AnnotatedString 
 
         appendInline(raw, bodySize)
     }
+}
+
+/** A small edit-mode preview which keeps the TextField's source value intact. */
+fun markdownVisualTransformation(bodySize: TextUnit = 16.sp): VisualTransformation =
+    VisualTransformation { source -> markdownEditPreview(source, bodySize) }
+
+private fun markdownEditPreview(source: AnnotatedString, bodySize: TextUnit): TransformedText {
+    val text = source.text
+    val output = StringBuilder()
+    val sourceOffsets = mutableListOf<Int>()
+    val styles = mutableListOf<Triple<Int, Int, SpanStyle>>()
+
+    fun append(index: Int) {
+        output.append(text[index])
+        sourceOffsets += index
+    }
+
+    fun appendLine(from: Int, until: Int) {
+        var i = from
+        while (i < until) {
+            val match = listOf(
+                "**" to SpanStyle(fontWeight = FontWeight.Bold),
+                "__" to SpanStyle(fontWeight = FontWeight.Bold),
+                "~~" to SpanStyle(textDecoration = TextDecoration.LineThrough),
+                "*" to SpanStyle(fontStyle = FontStyle.Italic),
+                "_" to SpanStyle(fontStyle = FontStyle.Italic),
+            ).firstNotNullOfOrNull { (marker, style) ->
+                if (!text.startsWith(marker, i)) return@firstNotNullOfOrNull null
+                val close = text.indexOf(marker, i + marker.length)
+                if (close in (i + marker.length + 1)..<until) Triple(marker, close, style) else null
+            }
+            if (match == null) {
+                append(i++)
+            } else {
+                val (marker, close, style) = match
+                val start = output.length
+                for (contentIndex in i + marker.length until close) append(contentIndex)
+                styles += Triple(start, output.length, style)
+                i = close + marker.length
+            }
+        }
+    }
+
+    var lineStart = 0
+    while (lineStart < text.length) {
+        val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
+        var contentStart = lineStart
+        var hashes = 0
+        while (hashes < 6 && lineStart + hashes < lineEnd && text[lineStart + hashes] == '#') hashes++
+        val isHeading = hashes > 0 && lineStart + hashes < lineEnd && text[lineStart + hashes] == ' '
+        if (isHeading) contentStart += hashes + 1
+        val styledStart = output.length
+        appendLine(contentStart, lineEnd)
+        if (isHeading) {
+            val scale = when (hashes) { 1 -> 1.7f; 2 -> 1.4f; 3 -> 1.2f; else -> 1.05f }
+            styles += Triple(styledStart, output.length, SpanStyle(fontSize = bodySize * scale, fontWeight = FontWeight.Bold))
+        }
+        if (lineEnd < text.length) append(lineEnd)
+        lineStart = lineEnd + 1
+    }
+
+    val originalToTransformed = IntArray(text.length + 1)
+    var visible = 0
+    for (offset in originalToTransformed.indices) {
+        while (visible < sourceOffsets.size && sourceOffsets[visible] < offset) visible++
+        originalToTransformed[offset] = visible
+    }
+    val transformed = buildAnnotatedString {
+        append(output)
+        styles.forEach { (start, end, style) -> if (start < end) addStyle(style, start, end) }
+    }
+    return TransformedText(transformed, object : OffsetMapping {
+        override fun originalToTransformed(offset: Int) = originalToTransformed[offset.coerceIn(0, text.length)]
+        override fun transformedToOriginal(offset: Int) =
+            if (offset < sourceOffsets.size) sourceOffsets[offset.coerceAtLeast(0)] else text.length
+    })
 }
 
 /** Inline spans: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``. */

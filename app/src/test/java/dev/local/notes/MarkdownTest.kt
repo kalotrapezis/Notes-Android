@@ -1,5 +1,11 @@
 package dev.local.notes
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.TextUnit
+import dev.local.notes.ui.applyFormat
+import dev.local.notes.ui.markdownVisualTransformation
 import dev.local.notes.ui.renderMarkdown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,5 +46,53 @@ class MarkdownTest {
         val bold = rendered.spanStyles.single()
         assertEquals("b", rendered.text.substring(bold.start, bold.end))
         assertTrue(bold.item.fontWeight != null)
+    }
+
+    private fun preview(md: String) = markdownVisualTransformation().filter(AnnotatedString(md))
+
+    @Test
+    fun `edit preview hides paired syntax but leaves raw source untouched`() {
+        val raw = "1. **what** is happening?"
+        val source = AnnotatedString(raw)
+        val transformed = markdownVisualTransformation().filter(source)
+        assertEquals("1. what is happening?", transformed.text.text)
+        assertEquals(raw, source.text)
+        val bold = transformed.text.spanStyles.single { it.item.fontWeight != null }
+        assertEquals("what", transformed.text.text.substring(bold.start, bold.end))
+    }
+
+    @Test
+    fun `toolbar formatting stays raw while edit preview hides its markers`() {
+        val formatted = applyFormat(TextFieldValue("what", TextRange(0, 4)), "**", null)
+        assertEquals("**what**", formatted.text)
+        assertEquals("what", preview(formatted.text).text.text)
+    }
+
+    @Test
+    fun `edit preview keeps unmatched markers and handles greek multiline and empty text`() {
+        assertEquals("**ανολοκλήρωτο\nΤίτλος", preview("**ανολοκλήρωτο\n## Τίτλος").text.text)
+        assertEquals("", preview("").text.text)
+        assertEquals("bold, italic, gone", preview("**bold**, *italic*, ~~gone~~").text.text)
+        val heading = preview("### Ελληνικός τίτλος")
+        assertEquals("Ελληνικός τίτλος", heading.text.text)
+        assertTrue(heading.text.spanStyles.any { it.item.fontWeight != null && it.item.fontSize != TextUnit.Unspecified })
+    }
+
+    @Test
+    fun `edit preview offset mapping is monotonic and in bounds`() {
+        val raw = "## Ελληνικά **bold**\n*italic*"
+        val transformed = preview(raw)
+        var previous = 0
+        for (offset in 0..raw.length) {
+            val mapped = transformed.offsetMapping.originalToTransformed(offset)
+            assertTrue(mapped in previous..transformed.text.length)
+            previous = mapped
+        }
+        previous = 0
+        for (offset in 0..transformed.text.length) {
+            val mapped = transformed.offsetMapping.transformedToOriginal(offset)
+            assertTrue(mapped in previous..raw.length)
+            previous = mapped
+        }
     }
 }

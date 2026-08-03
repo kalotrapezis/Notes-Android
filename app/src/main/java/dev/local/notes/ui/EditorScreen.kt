@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Delete
@@ -66,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import dev.local.notes.NotesViewModel
@@ -96,6 +99,7 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
     var moving by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var reading by remember(note.id) { mutableStateOf(false) }
+    var hideMarkdown by remember(note.id) { mutableStateOf(false) }
 
     // Autosave. ponytail: a 500 ms debounce, not a diff engine — a note is a
     // few KB, so a whole-file write per pause is cheaper than tracking spans.
@@ -111,58 +115,94 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton({ vm.open(null) }) { Icon(Icons.Default.ArrowBack, "Back") }
-                },
-                title = { Text(if (saved) "Saved" else "…", style = MaterialTheme.typography.labelMedium) },
-                actions = {
-                    if (note.isTrashed) {
-                        IconButton({ vm.restore(note); vm.open(null) }) { Icon(Icons.Default.Restore, "Restore") }
-                        IconButton({ vm.deleteForever(note); vm.open(null) }) {
-                            Icon(Icons.Default.DeleteForever, "Delete permanently")
-                        }
-                    } else {
-                        if (note.noteType != NoteType.CHECKLIST) {
-                            IconButton({ reading = !reading }) {
+            BoxWithConstraints {
+                val archiveInTopBar = maxWidth >= 400.dp
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton({ vm.open(null) }) { Icon(Icons.Default.ArrowBack, "Back") }
+                    },
+                    title = { Text(if (saved) "Saved" else "…", style = MaterialTheme.typography.labelMedium) },
+                    actions = {
+                        if (note.isTrashed) {
+                            IconButton({ vm.restore(note); vm.open(null) }) {
+                                Icon(Icons.Default.Restore, "Restore")
+                            }
+                            IconButton({ vm.deleteForever(note); vm.open(null) }) {
+                                Icon(Icons.Default.DeleteForever, "Delete permanently")
+                            }
+                        } else {
+                            if (note.noteType != NoteType.CHECKLIST) {
+                                IconButton({ reading = !reading }) {
+                                    Icon(
+                                        if (reading) Icons.Default.Edit else Icons.Default.Visibility,
+                                        if (reading) "Edit" else "Read view",
+                                        tint = if (reading) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                if (!reading) {
+                                    IconButton({ hideMarkdown = !hideMarkdown }) {
+                                        Icon(
+                                            Icons.Default.Code,
+                                            if (hideMarkdown) "Show Markdown syntax" else "Hide Markdown syntax",
+                                            tint = if (hideMarkdown) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton({ vm.togglePin(note) }) {
                                 Icon(
-                                    if (reading) Icons.Default.Edit else Icons.Default.Visibility,
-                                    if (reading) "Edit" else "Read view",
-                                    tint = if (reading) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                    Icons.Default.PushPin,
+                                    if (note.isPinned) "Unpin" else "Pin",
+                                    tint = if (note.isPinned) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                        }
-                        IconButton({ vm.togglePin(note) }) {
-                            Icon(
-                                Icons.Default.PushPin,
-                                if (note.isPinned) "Unpin" else "Pin",
-                                tint = if (note.isPinned) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                            )
-                        }
-                        Box {
-                            IconButton({ overflow = true }) { Icon(Icons.Default.MoreVert, "More") }
-                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Move to folder") },
-                                    onClick = { overflow = false; moving = true },
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(if (note.isArchived) Icons.Default.Unarchive else Icons.Default.Archive, null)
-                                    },
-                                    text = { Text(if (note.isArchived) "Unarchive" else "Archive") },
-                                    onClick = { overflow = false; vm.setArchived(note, !note.isArchived) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Add tag") },
-                                    onClick = { overflow = false; tagging = true },
-                                )
+                            if (archiveInTopBar) {
+                                IconButton({ vm.setArchived(note, !note.isArchived) }) {
+                                    Icon(
+                                        if (note.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                        if (note.isArchived) "Unarchive" else "Archive",
+                                    )
+                                }
+                            }
+                            Box {
+                                IconButton({ overflow = true }) { Icon(Icons.Default.MoreVert, "More") }
+                                DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Move to folder") },
+                                        onClick = { overflow = false; moving = true },
+                                    )
+                                    if (!archiveInTopBar) {
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Icon(
+                                                    if (note.isArchived) Icons.Default.Unarchive
+                                                    else Icons.Default.Archive,
+                                                    null,
+                                                )
+                                            },
+                                            text = { Text(if (note.isArchived) "Unarchive" else "Archive") },
+                                            onClick = {
+                                                overflow = false
+                                                vm.setArchived(note, !note.isArchived)
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Add tag") },
+                                        onClick = { overflow = false; tagging = true },
+                                    )
+                                }
+                            }
+                            IconButton({ vm.trash(note); vm.open(null) }) {
+                                Icon(Icons.Default.Delete, "Trash")
                             }
                         }
-                        IconButton({ vm.trash(note); vm.open(null) }) { Icon(Icons.Default.Delete, "Trash") }
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
     ) { pad ->
         // Title on top, then the note; tags and the format bar sit at the
@@ -203,6 +243,7 @@ fun EditorScreen(vm: NotesViewModel, note: Note, folders: List<String>, allTags:
                         value = body,
                         onValueChange = { body = it },
                         placeholder = { Text("Write in Markdown — # heading, **bold**, - list") },
+                        visualTransformation = if (hideMarkdown) markdownVisualTransformation() else VisualTransformation.None,
                         colors = transparentFieldColors(),
                         modifier = Modifier.fillMaxSize(),
                     )

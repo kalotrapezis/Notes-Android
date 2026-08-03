@@ -15,8 +15,8 @@ android {
         applicationId = "dev.local.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.0.3-a"
+        versionCode = 5
+        versionName = "0.0.3-b"
     }
 
     // Release signing. key.properties and the keystore are gitignored; without
