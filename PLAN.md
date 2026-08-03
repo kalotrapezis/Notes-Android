@@ -106,8 +106,6 @@ at once), search (hides the rail), trash → restore, drawer with folder menus.
 Still unproven: a full day of real use, and a desktop app reading these files.
 
 **Deferred out of Phase 2** (none blocks sync):
-- Editable live preview — plain Markdown editing plus the insert toolbar ships
-  first; the preview is a large piece of work on its own.
 - Undo/redo buttons — Compose's text field already undoes with Ctrl+Z; add
   buttons only if the phone keyboard makes that unreachable in practice.
 - Checklist drag-to-reorder, and long-press tooltips on rail badges.
