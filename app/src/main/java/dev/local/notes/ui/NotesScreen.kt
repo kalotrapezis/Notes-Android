@@ -77,6 +77,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.animation.AnimatedVisibility
@@ -257,19 +258,19 @@ private fun NotesPane(
     highlightId: String?,
 ) {
     Scaffold(
+        topBar = { if (!state.selecting) AppHeader(onMenu) },
         floatingActionButton = { if (!state.selecting) NewNoteFab(vm, onNewFolder) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        Row(Modifier.padding(pad).statusBarsPadding().fillMaxSize()) {
+        Row(Modifier.padding(pad).fillMaxSize()) {
             // The rail is a lie next to global search results, and it is in the
             // way during multi-select — hidden in both (MAP.md §8). With the
             // sidebar pinned it would be the same list twice.
             if (onMenu != null && !state.selecting && state.query.isBlank()) {
-                Rail(state, onPick = vm::setFilter, onMenu = onMenu)
+                Rail(state, onPick = vm::setFilter)
             }
             Column(Modifier.fillMaxSize()) {
                 if (state.selecting) BulkBar(vm, state) else {
-                    AppHeader()
                     SearchPill(state.query, vm::setQuery)
                     SortRow(state, vm::setSort, onEmptyTrash = onEmptyTrash)
                 }
@@ -345,7 +346,7 @@ private val FIXED = listOf(
 )
 
 @Composable
-private fun Rail(state: UiState, onPick: (Filter) -> Unit, onMenu: () -> Unit) {
+private fun Rail(state: UiState, onPick: (Filter) -> Unit) {
     Column(
         Modifier
             .width(56.dp)
@@ -354,7 +355,6 @@ private fun Rail(state: UiState, onPick: (Filter) -> Unit, onMenu: () -> Unit) {
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, "Open drawer") }
         FIXED.forEach { (name, filter, icon) ->
             RailBadge(name, state.filter == filter, icon = icon) { onPick(filter) }
         }
@@ -581,26 +581,31 @@ private fun SectionHeader(text: String) {
 
 private fun SortField.label() = name.lowercase().replaceFirstChar { it.uppercase() }
 
-/** The strip above the search bar was blank; it now says what this build is. */
+/** The main screen title and build identity, owned by Scaffold like other screens. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppHeader() {
-    val colors = androidx.compose.material3.MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "Notes",
-            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-            color = colors.primary,
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            "v${dev.local.notes.BuildConfig.VERSION_NAME} (${dev.local.notes.BuildConfig.VERSION_CODE})",
-            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant,
-        )
-    }
+private fun AppHeader(onMenu: (() -> Unit)?) {
+    TopAppBar(
+        navigationIcon = {
+            if (onMenu != null) {
+                IconButton(onMenu) { Icon(Icons.Default.Menu, "Open drawer") }
+            }
+        },
+        title = {
+            Text(
+                "Notes",
+                color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+            )
+        },
+        actions = {
+            Text(
+                "v${dev.local.notes.BuildConfig.VERSION_NAME} (${dev.local.notes.BuildConfig.VERSION_CODE})",
+                Modifier.padding(end = 16.dp),
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
 }
 
 // --- the grid --------------------------------------------------------------
